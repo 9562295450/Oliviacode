@@ -150,7 +150,7 @@
   padding: 13px 12px;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--owl-line) 90%, transparent);
-  border-radius: 11px;
+  border-radius: 14px;
   background: linear-gradient(145deg, color-mix(in srgb, var(--owl-ink-3) 92%, transparent), color-mix(in srgb, var(--owl-ink-2) 85%, transparent));
   color: var(--v2-text-text-muted);
   text-align: left;

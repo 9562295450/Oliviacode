@@ -58,20 +58,42 @@ export function VoiceComposer(
           <Button size="small" variant="ghost" onClick={voice.openSetup}>
             {language.t("voice.setup.open")}
           </Button>
-          <Button
-            size="small"
-            variant="ghost"
-            onClick={() => {
-              const session = props.session
-
-              if (session) voice.start(server.key, server.ctx, session, props.selection())
-            }}
-          >
-            {language.t("voice.call")}
-          </Button>
         </div>
       </Show>
     </>
+  )
+}
+
+/**
+ * The mic that lives in the composer itself, beside the model control: the call's front
+ * door. The call surface stays the floating panel; this button only starts it.
+ */
+export function VoiceMicButton(props: { session: SessionInfo | undefined; selection: () => VoiceSelection | undefined }) {
+  const voice = useVoice()
+  const server = useServer()
+  const language = useLanguage()
+  const platform = usePlatform()
+
+  const enabled = () =>
+    platform.platform === "desktop" && import.meta.env.VITE_OPENCODE_CHANNEL !== "prod"
+
+  return (
+    <Show when={enabled() && props.session && voice.view().canStart}>
+      <span class="voice-mic-wrap" data-active={voice.view().panelOpen ? "" : undefined}>
+        <IconButton
+          size="small"
+          variant="ghost"
+          icon={<Icon name="outline-wave-audio" />}
+          aria-label={language.t("voice.call")}
+          title={language.t("voice.call")}
+          onClick={() => {
+            const session = props.session
+
+            if (session) voice.start(server.key, server.ctx, session, props.selection())
+          }}
+        />
+      </span>
+    </Show>
   )
 }
 

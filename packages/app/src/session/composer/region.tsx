@@ -7,7 +7,8 @@ import { makeEventListener } from "@solid-primitives/event-listener"
 import { useNavigate } from "@solidjs/router"
 import { createEffect, createMemo, on, onCleanup, onMount, Show, type Accessor } from "solid-js"
 import { Composer } from "@/composer/composer"
-import { VoiceComposer } from "@/voice/composer"
+import { VoiceComposer, VoiceMicButton } from "@/voice/composer"
+import { EgressAutoContinue } from "@/shell/egress/auto-continue"
 import { useComposerState } from "@/composer/persistence"
 import { createComposerControls } from "@/composer/selection"
 import { setCursorPosition } from "@/composer/editor/dom"
@@ -649,10 +650,14 @@ export function ActiveSessionComposerRegion(props: {
             // animates the chat's width.
             <div class="@container">
               <VoiceComposer session={props.session.data.info()} selection={props.model.voiceSelection}>
+                <EgressAutoContinue sessionID={props.session.identity.params.id} />
                 <Composer
                   model={props.model.composer}
                   borderUnderlay
                   readOnly={props.model.queue.undoing()}
+                  signalControl={
+                    <VoiceMicButton session={props.session.data.info()} selection={props.model.voiceSelection} />
+                  }
                   suggestionBoundary={props.suggestionBoundary}
                 />
               </VoiceComposer>

@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="en" data-theme="earth">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Olivia — Mix Demo · Codex rework × soft style</title>
+<style>
+  html[data-theme="earth"]{
+    --bg:#060a12; --bg2:#090e17; --panel:rgba(255,255,255,.035); --panel-solid:#0b1220; --panel2:rgba(255,255,255,.06);
+    --ink:#eef3fa; --muted:#93a7bc; --faint:#5d7389;
+    --line:rgba(255,255,255,.08); --line-strong:rgba(255,255,255,.16);
+    --accent:#5aa9ff; --accent-soft:rgba(90,169,255,.13); --accent-ink:#04101f; --glow:rgba(90,169,255,.35);
+    --violet:#8f7dff; --violet-soft:#bdb0ff; --violet-soft-bg:rgba(143,125,255,.12);
+    --ok:#3ddc97; --warn:#ffb648; --lime:#c8ff3d;
+    --shadow:0 12px 36px rgba(0,0,0,.42);
+  }
+  html[data-theme="paper"]{
+    --bg:#f5f3ee; --bg2:#efece3; --panel:rgba(255,255,255,.75); --panel-solid:#ffffff; --panel2:rgba(20,24,30,.045);
+    --ink:#161b22; --muted:#5f6b78; --faint:#9aa3ad;
+    --line:rgba(20,24,30,.09); --line-strong:rgba(20,24,30,.18);
+    --accent:#2563eb; --accent-soft:rgba(37,99,235,.10); --accent-ink:#ffffff; --glow:rgba(37,99,235,.25);
+    --violet:#6d5df6; --violet-soft:#5b4ee0; --violet-soft-bg:rgba(109,93,246,.10);
+    --ok:#0a7a4b; --warn:#b45309; --lime:#7aa80a;
+    --shadow:0 12px 32px rgba(30,41,59,.10);
+  }
+  html[data-theme="amber"]{
+    --bg:#0e0a05; --bg2:#130d06; --panel:rgba(255,182,72,.05); --panel-solid:#1a1207; --panel2:rgba(255,182,72,.09);
+    --ink:#ffedcb; --muted:#c8a876; --faint:#8a714d;
+    --line:rgba(255,182,72,.14); --line-strong:rgba(255,182,72,.28);
+    --accent:#ffb648; --accent-soft:rgba(255,182,72,.13); --accent-ink:#201100; --glow:rgba(255,182,72,.3);
+    --violet:#ff9a62; --violet-soft:#ffb59a; --violet-soft-bg:rgba(255,154,98,.12);
+    --ok:#7ee08a; --warn:#ff7a59; --lime:#ffe066;
+    --shadow:0 12px 36px rgba(0,0,0,.45);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
+    display:grid;grid-template-columns:276px minmax(0,1fr) 256px;grid-template-rows:48px minmax(0,1fr);
+    grid-template-areas:"side top top" "side main insp";overflow:hidden}
+  .mono{font-family:ui-monospace,"JetBrains Mono",Consolas,monospace}
+  .micro{font-size:11px;font-weight:600;letter-spacing:.05em;color:var(--muted)}
+  button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
+  ::selection{background:var(--accent);color:var(--accent-ink)}
+  kbd{border:1px solid var(--line-strong);border-radius:6px;padding:1px 6px;font-family:inherit;background:var(--panel2);font-size:11px;color:var(--muted)}
+
+  /* ── sidebar · Codex "Queue" ledger ── */
+  aside{grid-area:side;background:var(--bg2);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+  .brand{display:flex;align-items:center;gap:10px;padding:15px 16px 12px}
+  .mark{position:relative;width:28px;height:28px;flex:0 0 auto;border-radius:9px;background:linear-gradient(145deg,var(--violet-soft-bg),var(--panel2));border:1px solid var(--line-strong);display:grid;place-items:center;color:var(--violet-soft);font-weight:800;font-size:14px}
+  .mark::after{content:"";position:absolute;top:3px;right:3px;width:5px;height:5px;border-radius:50%;background:var(--lime);box-shadow:0 0 7px var(--lime)}
+  .wordmark{font-weight:650;font-size:15px;letter-spacing:-.01em}
+  .badge{font-size:10px;font-weight:700;border-radius:999px;border:1px solid var(--violet);color:var(--violet-soft);padding:2px 8px;background:var(--violet-soft-bg)}
+  .actions{padding:2px 14px 10px;display:grid;gap:6px}
+  .act{display:flex;align-items:center;gap:9px;width:100%;padding:9px 12px;border-radius:11px;font-size:13px;color:var(--muted);border:1px solid transparent;text-align:left}
+  .act:hover{background:var(--panel);color:var(--ink)}
+  .act.primary{background:var(--accent-soft);color:var(--ink);border-color:var(--line-strong);font-weight:600}
+  .act kbd{margin-left:auto}
+  .qhead{display:flex;align-items:center;gap:8px;padding:8px 18px;color:var(--muted);font-size:12px;font-weight:650}
+  .qhead .count{margin-left:auto;font-size:11px;border:1px solid var(--line-strong);border-radius:999px;padding:1px 8px;color:var(--faint)}
+  .rows{padding:0 12px}
+  .row{display:flex;align-items:center;gap:9px;width:100%;padding:9px 10px;border-radius:11px;text-align:left;color:var(--muted)}
+  .row:hover{background:var(--panel)}
+  .row.active{background:var(--violet-soft-bg);box-shadow:inset 0 0 0 1px var(--line-strong);color:var(--ink)}
+  .row .sdot{width:7px;height:7px;border-radius:50%;flex:0 0 auto;background:var(--faint)}
+  .row .sdot.busy{background:var(--ok);box-shadow:0 0 7px var(--ok)}
+  .row .rt{min-width:0;flex:1}
+  .row .rt b{display:block;font-size:13px;font-weight:600;color:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row .rt span{font-size:11.5px;color:var(--faint)}
+  .row .x{color:var(--faint);font-size:14px;opacity:0;padding:2px 5px}
+  .row:hover .x{opacity:1}
+  .side-foot{margin-top:auto;border-top:1px solid var(--line);padding:12px 14px 14px}
+  .theme-row{display:flex;width:100%;align-items:center;gap:10px;padding:8px 12px;margin:2px 0;border-radius:10px;font-size:13px;color:var(--muted);text-align:left}
+  .theme-row .sw{width:16px;height:16px;border-radius:50%;border:1px solid var(--line-strong);flex:0 0 auto}
+  .theme-row:hover{background:var(--panel)}
+  .theme-row.on{background:var(--accent-soft);color:var(--ink)}
+  .egress{display:flex;justify-content:space-between;align-items:center;padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);font-size:13px;margin-top:8px}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block;margin-right:8px;box-shadow:0 0 8px var(--ok)}
+
+  /* ── topbar ── */
+  header{grid-area:top;display:flex;align-items:center;gap:12px;padding:0 16px;background:var(--bg2);border-bottom:1px solid var(--line)}
+  .crumb{font-size:13px;color:var(--muted)} .crumb b{color:var(--ink);font-weight:600}
+  .top-right{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .chip{border:1px solid var(--line-strong);border-radius:999px;padding:5px 12px;font-size:12px;background:var(--panel);color:var(--muted)}
+  .chip.live{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
+
+  /* ── main · Codex new-session stage ── */
+  main{grid-area:main;position:relative;min-width:0;overflow-y:auto;display:flex;flex-direction:column;align-items:center;padding:34px 28px 190px;
+    background:radial-gradient(820px 460px at 50% 38%, color-mix(in srgb,var(--violet) 13%, transparent), transparent 62%),var(--bg)}
+  .aurora{position:absolute;top:44%;left:50%;width:min(74vw,780px);height:min(54vw,460px);border-radius:50%;pointer-events:none;transform:translate(-50%,-50%);
+    background:radial-gradient(ellipse at 46% 49%, color-mix(in srgb,var(--violet) 20%, transparent), transparent 43%),
+               radial-gradient(ellipse at 68% 44%, color-mix(in srgb,var(--accent) 12%, transparent), transparent 31%);
+    filter:blur(26px);animation:aurora 15s ease-in-out infinite alternate}
+  .halo{position:absolute;top:44%;left:50%;width:min(52vw,540px);height:min(40vw,340px);border:1px solid color-mix(in srgb,var(--violet) 16%, transparent);border-radius:50%;pointer-events:none;transform:translate(-50%,-50%);animation:halo 24s linear infinite}
+  @keyframes aurora{from{transform:translate(-54%,-48%) scale(.92) rotate(-5deg)}to{transform:translate(-46%,-52%) scale(1.08) rotate(5deg)}}
+  @keyframes halo{to{transform:translate(-50%,-50%) rotate(360deg)}}
+  .welcome{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;margin-top:26px;animation:arrive .62s cubic-bezier(.2,.8,.25,1) both}
+  @keyframes arrive{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+  .visual{position:relative;display:grid;place-items:center;width:64px;height:64px;margin-bottom:14px;animation:markin .72s cubic-bezier(.2,.8,.25,1) both}
+  @keyframes markin{from{opacity:0;transform:translateY(8px) scale(.82)}to{opacity:1;transform:none}}
+  .bigmark{position:relative;z-index:1;display:grid;place-items:center;width:48px;height:48px;border-radius:16px;color:var(--violet-soft);font-weight:800;font-size:21px;
+    border:1px solid color-mix(in srgb,var(--violet) 40%, var(--line));
+    background:linear-gradient(145deg,color-mix(in srgb,var(--violet) 22%, transparent),var(--panel-solid));
+    box-shadow:0 0 28px color-mix(in srgb,var(--violet) 26%, transparent),inset 0 1px rgba(255,255,255,.14)}
+  .orbit{position:absolute;inset:1px;border:1px solid color-mix(in srgb,var(--violet) 38%, transparent);border-radius:50%;transform:rotate(-28deg) scaleY(.62);animation:orbit 13s linear infinite}
+  .orbit.outer{inset:-9px;border-color:color-mix(in srgb,var(--accent) 30%, transparent);transform:rotate(55deg) scaleY(.72);animation-duration:21s;animation-direction:reverse}
+  .orbit-dot{position:absolute;top:7px;right:5px;width:6px;height:6px;border-radius:50%;background:var(--lime);box-shadow:0 0 12px var(--lime);animation:pulse 2.8s ease-in-out infinite}
+  @keyframes orbit{to{transform:rotate(332deg) scaleY(.62)}}
+  @keyframes pulse{0%,100%{opacity:.55;transform:scale(.8)}50%{opacity:1;transform:scale(1.25)}}
+  .masthead{font-size:13px;font-weight:650;letter-spacing:.34em;color:var(--muted);opacity:.75;margin-bottom:16px;text-transform:lowercase}
+  .eyebrow{font-family:ui-monospace,Consolas,monospace;font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--violet-soft);margin:0 0 9px}
+  .heading{margin:0;font-size:clamp(25px,3vw,35px);font-weight:650;letter-spacing:-.035em;line-height:1.12}
+  .desc{max-width:460px;margin:11px 0 24px;color:var(--muted);font-size:13.5px;line-height:1.55}
+  .starters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;width:min(100%,760px)}
+  .starter{position:relative;display:flex;align-items:flex-start;gap:10px;min-height:80px;padding:14px 13px;overflow:hidden;border-radius:14px;text-align:left;
+    border:1px solid var(--line);background:linear-gradient(145deg,var(--panel2),var(--panel));color:var(--muted);cursor:pointer;backdrop-filter:blur(12px);
+    transition:transform .22s,border-color .22s,box-shadow .22s;animation:cardin .54s cubic-bezier(.2,.8,.25,1) both}
+  .starter:nth-child(2){animation-delay:90ms}.starter:nth-child(3){animation-delay:180ms}
+  @keyframes cardin{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+  .starter::before{content:"";position:absolute;inset:0;background:radial-gradient(140px circle at var(--px,50%) var(--py,0%),color-mix(in srgb,var(--violet) 16%, transparent),transparent 75%);opacity:0;transition:opacity .22s;pointer-events:none}
+  .starter:hover{transform:translateY(-3px);border-color:color-mix(in srgb,var(--violet) 55%, var(--line));box-shadow:0 12px 32px rgba(0,0,0,.28)}
+  .starter:hover::before{opacity:1}
+  .starter .idx{color:var(--violet-soft);font-family:ui-monospace,Consolas,monospace;font-size:10px;padding-top:2px}
+  .starter .copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+  .starter .copy strong{color:var(--ink);font-size:12.5px;font-weight:600}
+  .starter .copy span{color:var(--faint);font-size:11px;line-height:1.45}
+  .starter .arrow{margin-left:auto;color:var(--faint);font-size:14px;transition:transform .18s,color .18s}
+  .starter:hover .arrow{transform:translate(2px,-2px);color:var(--violet-soft)}
+
+  /* ── console + composer (voice integrated, Codex panel beside) ── */
+  .console{position:absolute;left:0;right:0;bottom:0;padding:0 28px 18px;pointer-events:none}
+  .console-inner{max-width:760px;margin:0 auto;position:relative}
+  .locpath{font-family:ui-monospace,Consolas,monospace;font-size:11px;color:var(--faint);padding:0 6px 8px;display:flex;justify-content:space-between}
+  .locpath b{color:var(--violet-soft);font-weight:500}
+  .composer{pointer-events:auto;border:1px solid var(--line-strong);border-top:1px solid color-mix(in srgb,var(--violet) 35%, var(--line-strong));border-radius:20px;background:var(--panel-solid);box-shadow:var(--shadow);transition:border-color .2s,box-shadow .2s;overflow:hidden}
+  .composer[data-state="listening"]{border-color:var(--accent);box-shadow:var(--shadow),0 0 0 4px var(--accent-soft),0 0 34px var(--glow)}
+  .composer[data-state="speaking"]{border-color:var(--ok);box-shadow:var(--shadow),0 0 0 4px color-mix(in srgb,var(--ok) 16%, transparent)}
+  .comp-status{display:none;align-items:center;gap:10px;padding:9px 16px;border-bottom:1px solid var(--line);font-size:11px;font-weight:700;letter-spacing:.05em}
+  .composer[data-state="listening"] .comp-status,.composer[data-state="speaking"] .comp-status,.composer[data-state="thinking"] .comp-status{display:flex}
+  .comp-status .st{color:var(--accent)} .comp-status .sub{color:var(--faint);font-weight:500}
+  .composer[data-state="speaking"] .comp-status .st{color:var(--ok)}
+  .wave{display:none;align-items:flex-end;gap:3px;height:18px}
+  .composer[data-state="listening"] .wave,.composer[data-state="speaking"] .wave{display:flex}
+  .wave i{width:4px;border-radius:2px;background:var(--accent);animation:wv 1s ease-in-out infinite}
+  .composer[data-state="speaking"] .wave i{background:var(--ok)}
+  .wave i:nth-child(1){height:7px}.wave i:nth-child(2){height:14px;animation-delay:.12s}.wave i:nth-child(3){height:18px;animation-delay:.24s}
+  .wave i:nth-child(4){height:10px;animation-delay:.36s}.wave i:nth-child(5){height:16px;animation-delay:.48s}.wave i:nth-child(6){height:8px;animation-delay:.6s}
+  @keyframes wv{0%,100%{transform:scaleY(.4)}50%{transform:scaleY(1)}}
+  .comp-row{display:flex;align-items:flex-end;gap:8px;padding:12px 14px}
+  .comp-input{flex:1;min-width:0;font-size:14.5px;line-height:1.5;color:var(--ink);outline:none;min-height:22px;padding-bottom:6px}
+  .comp-input:empty::before{content:attr(data-ph);color:var(--faint)}
+  .icon-btn{width:40px;height:40px;flex:0 0 auto;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;background:var(--panel2);user-select:none;color:var(--muted)}
+  .icon-btn:hover{color:var(--ink);border-color:var(--line-strong)}
+  #micBtn{position:relative;color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
+  .composer[data-state="listening"] #micBtn{background:var(--accent);color:var(--accent-ink);box-shadow:0 0 18px var(--glow)}
+  .mic-ring{position:absolute;inset:-6px;border:2px solid var(--accent);border-radius:50%;opacity:0;pointer-events:none}
+  .composer[data-state="listening"] .mic-ring{animation:ring 1.5s ease-out infinite}
+  @keyframes ring{0%{transform:scale(.75);opacity:.8}100%{transform:scale(1.2);opacity:0}}
+  #sendBtn{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:800}
+  .comp-hint{padding:0 16px 11px;font-size:11px;color:var(--faint);display:flex;justify-content:space-between}
+
+  /* Codex voice panel — floats beside composer, appears in call states */
+  .voice-panel{position:absolute;right:-8px;bottom:calc(100% + 14px);width:300px;border:1px solid var(--line-strong);border-radius:18px;background:var(--panel-solid);box-shadow:var(--shadow);padding:14px 16px;opacity:0;transform:translateY(8px);pointer-events:none;transition:opacity .25s,transform .25s}
+  .console-inner[data-call="1"] .voice-panel{opacity:1;transform:none;pointer-events:auto}
+  .vp-head{display:flex;align-items:center;gap:10px}
+  .orb{width:26px;height:26px;border-radius:50%;border:1.5px solid var(--accent);display:grid;place-items:center;color:var(--accent)}
+  .orb i{width:9px;height:9px;border-radius:50%;background:currentColor;box-shadow:0 0 10px var(--glow);transition:transform .24s}
+  .console-inner[data-call="1"][data-active="speaking"] .orb i{transform:scale(1.35)}
+  .vp-head b{font-size:13px}
+  .vp-head span{display:block;font-size:11px;color:var(--faint);font-weight:500}
+  .vp-cap{margin:11px 0 4px;font-size:12.5px;line-height:1.5;color:var(--muted);min-height:38px}
+  .vp-cap b{color:var(--ink)}
+  .vp-btns{display:flex;gap:8px;margin-top:10px}
+  .vp-btn{flex:1;border-radius:999px;border:1px solid var(--line-strong);padding:7px 10px;font-size:12px;font-weight:600;color:var(--muted)}
+  .vp-btn:hover{color:var(--ink)}
+  .vp-btn.end{border-color:color-mix(in srgb,var(--warn) 60%, transparent);color:var(--warn)}
+
+  .demo-strip{position:relative;z-index:2;display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:26px}
+  .state-btn{font-size:12px;font-weight:600;border-radius:999px;border:1px solid var(--line-strong);padding:7px 14px;background:var(--panel);color:var(--muted)}
+  .state-btn:hover{color:var(--ink)}
+  .state-btn.on{background:var(--violet);border-color:var(--violet);color:#fff}
+
+  /* ── inspector · Codex Surface block ── */
+  .insp{grid-area:insp;background:var(--bg2);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+  .insp-head{display:flex;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line)}
+  .insp-head .micro{margin-right:auto}
+  .insp-scroll{padding:16px;overflow-y:auto}
+  .blk{margin-bottom:20px}
+  .blk-head{display:flex;align-items:center;margin-bottom:8px}
+  .blk-head .micro{text-transform:uppercase;letter-spacing:.09em;font-size:10px}
+  .route-title{font-size:15px;font-weight:650;margin:0 0 10px}
+  .kv{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:12.5px}
+  .kv span{color:var(--muted)}
+  .pill{font-size:11px;font-weight:700;border-radius:999px;border:1px solid var(--ok);color:var(--ok);padding:3px 9px;background:color-mix(in srgb,var(--ok) 10%, transparent)}
+  .bar{height:5px;border-radius:3px;background:var(--panel2);overflow:hidden;margin:6px 0 2px}
+  .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--violet),var(--accent));border-radius:3px}
+  .insp-foot{margin-top:auto;padding:12px 16px;border-top:1px solid var(--line);font-size:11px;color:var(--faint)}
+  @media (max-width:1100px){body{grid-template-columns:252px minmax(0,1fr);grid-template-areas:"side top" "side main"}.insp{display:none}.starters{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<!-- sidebar · Codex queue ledger -->
+<aside>
+  <div class="brand">
+    <div class="mark">O</div><div class="wordmark">oliviacode</div><span class="badge">Dev</span>
+  </div>
+  <div class="actions">
+    <button class="act primary">＋ <span>New session</span></button>
+    <button class="act">⌕ <span>Search</span><kbd>⌘K</kbd></button>
+  </div>
+  <div class="qhead"><span>⌄ Queue</span><span class="count">4</span></div>
+  <div class="rows">
+    <button class="row active"><span class="sdot busy"></span><span class="rt"><b>voice mode — moonshine + kokoro</b><span>oliviacode · now</span></span><span class="x">×</span></button>
+    <button class="row"><span class="sdot busy"></span><span class="rt"><b>design pivot — katana brief</b><span>oliviacode · 2h</span></span><span class="x">×</span></button>
+    <button class="row"><span class="sdot"></span><span class="rt"><b>rust sidecar spike</b><span>oliviacode · yesterday</span></span><span class="x">×</span></button>
+    <button class="row"><span class="sdot"></span><span class="rt"><b>installer signing</b><span>desktop · mon</span></span><span class="x">×</span></button>
+  </div>
+  <div class="side-foot">
+    <span class="micro">Theme</span>
+    <button class="theme-row on" data-set-theme="earth"><span class="sw" style="background:#5aa9ff"></span>Earth Glow</button>
+    <button class="theme-row" data-set-theme="paper"><span class="sw" style="background:#f5f3ee"></span>Paper</button>
+    <button class="theme-row" data-set-theme="amber"><span class="sw" style="background:#ffb648"></span>Amber</button>
+    <div class="egress"><span><span class="dot"></span>Tailscale · direct</span><span class="mono" style="color:var(--ok);font-size:12px">12ms</span></div>
+  </div>
+</aside>
+
+<header>
+  <span class="crumb">oliviacode / <b>new session</b></span>
+  <div class="top-right">
+    <span class="chip live">● Engine 2.3.0</span>
+    <span class="chip">GLM-5.1 · Max ▾</span>
+  </div>
+</header>
+
+<!-- main · Codex new-session stage + voice console -->
+<main>
+  <div class="aurora"></div><div class="halo"></div>
+  <section class="welcome">
+    <div class="visual">
+      <span class="orbit outer"></span><span class="orbit"><span class="orbit-dot"></span></span>
+      <div class="bigmark">O</div>
+    </div>
+    <div class="masthead">oliviacode</div>
+    <p class="eyebrow">Oliviacode — your workspace</p>
+    <h1 class="heading">What are we building today?</h1>
+    <p class="desc">Start with a task below, or describe what you want to make.</p>
+    <div class="starters" role="group" aria-label="Starter prompts">
+      <button class="starter" data-fill="Explore this codebase and give me a short architecture overview. Point out the main entry points and how the important modules fit together.">
+        <span class="idx">01</span><span class="copy"><strong>Understand this codebase</strong><span>Get a guided tour of the important pieces.</span></span><span class="arrow">↗</span>
+      </button>
+      <button class="starter" data-fill="Inspect this codebase for a likely bug. Explain the evidence and propose the smallest safe fix before changing files.">
+        <span class="idx">02</span><span class="copy"><strong>Investigate a bug</strong><span>Trace a problem and find a safe fix.</span></span><span class="arrow">↗</span>
+      </button>
+      <button class="starter" data-fill="Help me build a new feature in this project. First inspect the project conventions, then outline the implementation and start with the smallest useful step.">
+        <span class="idx">03</span><span class="copy"><strong>Plan a new feature</strong><span>Start from what's already here.</span></span><span class="arrow">↗</span>
+      </button>
+    </div>
+    <div class="demo-strip">
+      <span class="micro">Voice state</span>
+      <button class="state-btn on" data-set-state="idle">Idle</button>
+      <button class="state-btn" data-set-state="listening">Listening</button>
+      <button class="state-btn" data-set-state="thinking">Thinking</button>
+      <button class="state-btn" data-set-state="speaking">Speaking</button>
+    </div>
+  </section>
+
+  <div class="console">
+    <div class="console-inner" id="consoleInner" data-call="0" data-active="idle">
+      <div class="voice-panel" id="voicePanel">
+        <div class="vp-head">
+          <span class="orb"><i></i></span>
+          <div><b>Voice call</b><span id="vpSub">Moonshine listening…</span></div>
+        </div>
+        <p class="vp-cap" id="vpCap">…</p>
+        <div class="vp-btns">
+          <button class="vp-btn" id="vpMute">Mute</button>
+          <button class="vp-btn end" id="vpEnd">End call</button>
+        </div>
+      </div>
+      <div class="locpath"><span><b>oliviacode</b> · salvage/codex-voice-2026-12-11</span><span id="locState">ready</span></div>
+      <div class="composer" id="composer" data-state="idle">
+        <div class="comp-status">
+          <span class="st" id="statusText">Listening</span>
+          <span class="wave"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+          <span class="sub" id="statusSub">Moonshine streaming · en</span>
+        </div>
+        <div class="comp-row">
+          <button class="icon-btn" title="attach">＋</button>
+          <div class="comp-input" id="compInput" contenteditable="true" data-ph="Describe what you want to make…"></div>
+          <button class="icon-btn" id="micBtn" title="hold to talk"><svg width="15" height="19" viewBox="0 0 16 20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4.5" y="1.5" width="7" height="11" rx="3.5" fill="currentColor" stroke="none"/><path d="M2 8.5a6 6 0 0 0 12 0M8 14.5v3M5 18.5h6"/></svg><span class="mic-ring"></span></button>
+          <button class="icon-btn" id="sendBtn" title="send">↑</button>
+        </div>
+        <div class="comp-hint">
+          <span><kbd>hold mic</kbd> talk · <kbd>tap</kbd> toggle · <kbd>esc</kbd> end call</span>
+          <span>kokoro tts · optional download</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- inspector · Codex Surface block -->
+<aside class="insp">
+  <div class="insp-head"><span class="micro">Inspector</span><span class="mono" style="color:var(--faint);font-size:12px">⌄</span></div>
+  <div class="insp-scroll">
+    <div class="blk">
+      <div class="blk-head"><span class="micro">Surface</span></div>
+      <p class="route-title">New session</p>
+      <div class="kv"><span>Engine</span><b class="mono" style="font-size:12px">2.3.0</b></div>
+      <div class="kv"><span>Theme</span><b class="mono" id="kvTheme" style="font-size:12px">earth-glow</b></div>
+      <div class="kv"><span>Context</span><b class="mono" style="font-size:12px">1M tokens</b></div>
+    </div>
+    <div class="blk">
+      <div class="blk-head"><span class="micro">Voice setup</span></div>
+      <div class="kv"><span>Ears · Moonshine</span><span class="pill">Ready</span></div>
+      <div class="bar"><i style="width:100%"></i></div>
+      <div class="kv"><span>Mouth · Kokoro-82M</span><span class="pill">Ready</span></div>
+      <div class="bar"><i style="width:100%"></i></div>
+      <div class="kv"><span>Brain · your model</span><span class="pill">Live</span></div>
+    </div>
+    <div class="blk">
+      <div class="blk-head"><span class="micro">Call</span></div>
+      <div class="kv"><span>State</span><b class="mono" id="kvState" style="font-size:12px">idle</b></div>
+      <div class="kv"><span>Updates while speaking</span><b class="mono" style="color:var(--warn);font-size:12px">HELD</b></div>
+      <div class="kv"><span>Tools armed</span><b class="mono" style="font-size:12px">14</b></div>
+    </div>
+  </div>
+  <div class="insp-foot mono">oliviacode · dev channel</div>
+</aside>
+
+<script>
+  const composer = document.getElementById('composer')
+  const inner = document.getElementById('consoleInner')
+  const input = document.getElementById('compInput')
+  const statusText = document.getElementById('statusText')
+  const statusSub = document.getElementById('statusSub')
+  const kvState = document.getElementById('kvState')
+  const kvTheme = document.getElementById('kvTheme')
+  const vpSub = document.getElementById('vpSub')
+  const vpCap = document.getElementById('vpCap')
+  const locState = document.getElementById('locState')
+  const STATES = {
+    idle:      ['Listening','Moonshine streaming · en','Moonshine listening…','…','ready'],
+    listening: ['Listening','Moonshine streaming · en','Listening…','<b>“add a voice mode — smooth, tool calling, and free.”</b>','listening'],
+    thinking:  ['Thinking','your model · tools armed','Thinking…','<b>Olivia:</b> wiring Moonshine ears to your session now —','thinking'],
+    speaking:  ['Speaking','Kokoro-82M · local TTS','Speaking…','<b>Olivia:</b> “Done. Ears local, mouth local, tools live. Want me to run the build?”','speaking'],
+  }
+  let typeTimer = null
+  function setState(s){
+    composer.dataset.state = s
+    inner.dataset.call = s==='idle' ? '0' : '1'
+    inner.dataset.active = s
+    document.querySelectorAll('.state-btn').forEach(b=>b.classList.toggle('on', b.dataset.setState===s))
+    const [st, sub, vpS, cap, loc] = STATES[s]
+    statusText.textContent = st; statusSub.textContent = sub
+    vpSub.textContent = vpS; vpCap.innerHTML = cap; locState.textContent = loc
+    kvState.textContent = s
+    clearInterval(typeTimer)
+    if (s==='listening'){
+      const SAMPLE = 'add a voice mode — smooth, tool calling, and free.'
+      input.textContent = ''; let i = 0
+      typeTimer = setInterval(()=>{ input.textContent = SAMPLE.slice(0,++i); if(i>=SAMPLE.length) clearInterval(typeTimer) }, 45)
+    }
+  }
+  document.querySelectorAll('.state-btn').forEach(b=>b.addEventListener('click',()=>setState(b.dataset.setState)))
+  document.querySelectorAll('.starter').forEach(c=>{
+    c.addEventListener('mousemove',e=>{ const r=c.getBoundingClientRect(); c.style.setProperty('--px',((e.clientX-r.left)/r.width*100)+'%'); c.style.setProperty('--py',((e.clientY-r.top)/r.height*100)+'%') })
+    c.addEventListener('click',()=>{ input.textContent = c.dataset.fill; input.focus() })
+  })
+  const mic = document.getElementById('micBtn')
+  mic.addEventListener('mousedown',()=>setState('listening'))
+  mic.addEventListener('mouseup',()=>{ if(composer.dataset.state==='listening'){ setState('thinking'); setTimeout(()=>setState('speaking'),1100) } })
+  document.getElementById('sendBtn').addEventListener('click',()=>setState('thinking'))
+  document.getElementById('vpEnd').addEventListener('click',()=>setState('idle'))
+  document.getElementById('vpMute').addEventListener('click',e=>{ e.target.textContent = e.target.textContent==='Mute' ? 'Unmute' : 'Mute' })
+  document.querySelectorAll('[data-set-theme]').forEach(b=>b.addEventListener('click',()=>{
+    document.documentElement.dataset.theme = b.dataset.setTheme
+    document.querySelectorAll('.theme-row').forEach(r=>r.classList.toggle('on', r===b))
+    kvTheme.textContent = b.dataset.setTheme==='earth' ? 'earth-glow' : b.dataset.setTheme==='paper' ? 'paper' : 'amber'
+  }))
+  document.addEventListener('keydown',e=>{
+    if (e.key==='Escape') setState('idle')
+    if (e.code==='Space' && document.activeElement!==input && !e.repeat) setState('listening')
+  })
+  document.addEventListener('keyup',e=>{
+    if (e.code==='Space' && document.activeElement!==input && composer.dataset.state==='listening'){ setState('thinking'); setTimeout(()=>setState('speaking'),1100) }
+  })
+  const qs = new URLSearchParams(location.search)
+  if (qs.get('theme')) document.querySelector(`[data-set-theme="${qs.get('theme')}"]`)?.click()
+  if (qs.get('state')) setState(qs.get('state'))
+</script>
+</body>
+</html>

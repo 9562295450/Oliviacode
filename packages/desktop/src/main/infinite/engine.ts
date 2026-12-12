@@ -682,12 +682,24 @@ export class InfiniteEngine extends EventEmitter {
         // The endpoint and key come from the provider the session actually uses. A manually
         // entered endpoint still wins, so a person can point the probe somewhere else.
         const config: ProviderConfig = { endpoint: target.endpoint, key: target.key, model: target.model }
-        const verdict = await providerProbe(config, outcome.trace.ip, {
+        let verdict = await providerProbe(config, outcome.trace.ip, {
           timeoutMs: this.#settings.probeTimeoutMs,
           model: target.model,
           key: target.key,
           proxy: endpoint,
         })
+
+        // One `unknown` may be a slow circuit rather than a refused address. Re-probe once
+        // before the verdict is spent: a second answer either confirms the limit (skip
+        // this exit like any other) or clears the address for real instead of by default.
+        if (verdict.status === "unknown") {
+          verdict = await providerProbe(config, outcome.trace.ip, {
+            timeoutMs: this.#settings.probeTimeoutMs,
+            model: target.model,
+            key: target.key,
+            proxy: endpoint,
+          })
+        }
         this.#provider = verdict
         this.#emit()
 
