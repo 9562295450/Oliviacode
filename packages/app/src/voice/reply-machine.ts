@@ -60,7 +60,7 @@ export type VoiceReplyEffect =
   | { type: "retry"; attempt: number; ms: number }
   /** Cancels the pending `hold` or `retry`. */
   | { type: "wait.clear" }
-  /** Sends the reply as Live commentary; dispatch `announce.succeeded` once it is sent. */
+  /** Announces the reply through local speech output; dispatch `announce.succeeded` once it is queued. */
   | { type: "announce"; attempt: number; reply: VoiceReply }
 
 export type VoiceReplyTransition = {

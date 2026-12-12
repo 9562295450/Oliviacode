@@ -277,6 +277,30 @@
   outline: none;
 }
 
+[data-slot="olivia-row-open"] {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  width: 0;
+  height: 100%;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  outline: none;
+  cursor: pointer;
+}
+
+[data-slot="olivia-row-open"]:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--v2-border-border-focus);
+}
+
 [data-slot="olivia-row"]:hover {
   background: var(--v2-overlay-simple-overlay-hover);
   color: var(--v2-text-text-base);
@@ -1492,15 +1516,82 @@
 
 @media (prefers-reduced-motion: reduce) {
   [data-slot="olivia-rail-brand"],
-  [data-slot="olivia-rail-item"] {
+  [data-slot="olivia-rail-item"],
+  [data-slot="olivia-row"],
+  [data-slot="olivia-inspector"] {
     transition: none;
+    animation: none;
   }
 }
 
+[data-slot="olivia-rail-item"] {
+  transition:
+    color var(--owl-fast) ease,
+    background-color var(--owl-fast) ease,
+    transform var(--owl-fast) var(--owl-ease);
+}
+
+[data-slot="olivia-rail-item"]:hover {
+  transform: translateY(-1px);
+}
+
+[data-slot="olivia-row"] {
+  animation: olivia-row-arrive 260ms var(--owl-ease-out) both;
+  animation-delay: calc(var(--olivia-row-index, 0) * 18ms);
+  transition: background-color 160ms ease, color 160ms ease, transform 180ms var(--owl-ease);
+}
+
+[data-slot="olivia-row"]:hover {
+  transform: translateX(2px);
+}
+
+[data-slot="olivia-row"][data-empty] [data-slot="olivia-row-title"] {
+  color: var(--v2-text-text-faint);
+  font-style: italic;
+}
+
+[data-slot="olivia-row-close"]:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--owl-violet-soft);
+  outline-offset: 1px;
+}
+
+[data-slot="olivia-inspector"] {
+  animation: olivia-inspector-arrive 260ms var(--owl-ease-out) both;
+  transform-origin: right center;
+}
+
+@keyframes olivia-row-arrive {
+  from { opacity: 0; transform: translateX(-5px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes olivia-inspector-arrive {
+  from { opacity: 0; transform: translateX(12px) scale(0.985); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="olivia-row"],
+  [data-slot="olivia-inspector"],
+  [data-slot="olivia-rail-item"] {
+    animation: none;
+    transition: none;
+    transform: none;
+  }
+}
+
+:root[data-motion="reduce"] [data-slot="olivia-row"],
+:root[data-motion="reduce"] [data-slot="olivia-inspector"],
+:root[data-motion="reduce"] [data-slot="olivia-rail-item"] {
+  animation: none;
+  transition: none;
+  transform: none;
+}
+
 /* ── the console ───────────────────────────────────────────────────────────
-   The welcome surface is a prompt at the floor, not a logo in the middle.
-   The wordmark shrinks to a masthead stamp above the composer, the plane keeps
-   its empty height, and the only thing at eye level is the place you type. */
+   The animated prompt starters sit at eye level. The composer stays anchored
+   at the floor so the first action is clear without hiding the workspace. */
 
 [data-slot="new-session-console"] {
   z-index: 1;

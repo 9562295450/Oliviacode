@@ -74,6 +74,19 @@ export function createSessionComposerController(input: {
     region,
     queue,
     composer,
+    voiceSelection: () => {
+      const controls = input.controls()
+      const model = controls.model.selection.current()
+      const agent = controls.agents.current
+
+      if (!model || !agent) return
+
+      return {
+        agent,
+        model: { providerID: model.provider.id, modelID: model.id },
+        variant: controls.model.selection.variant.current(),
+      }
+    },
     drop: {
       active: () => editable() && composer.state.drag === "active",
       input: () => composer.model.selection.current()?.capabilities.input,

@@ -1,5 +1,6 @@
 import { Show, createMemo } from "solid-js"
 import { Icon } from "@opencode/ui/icon"
+import { useLanguage } from "@/runtime/i18n/language"
 import { usePlatform } from "@/runtime/platform/platform"
 import { useCurrentRoute } from "@/shell/state/layout"
 import { tabKey, useTabs } from "@/shell/tabs/tabs"
@@ -24,6 +25,7 @@ const surfaceLabel = {
  */
 export function OliviaInspector(props: { onClose: () => void }) {
   const platform = usePlatform()
+  const language = useLanguage()
   const route = useCurrentRoute()
   const tabs = useTabs()
 
@@ -43,7 +45,14 @@ export function OliviaInspector(props: { onClose: () => void }) {
     const tab = current()
 
     if (!tab) return surfaceLabel[route().type]
-    return sessionRowLabel(tabs.info[tabKey(tab)], "Untitled session")
+    const info = tabs.info[tabKey(tab)]
+    const fallback =
+      tab.type === "session"
+        ? language.t(info?.prompted ? "home.sessions.unnamed" : "home.sessions.emptySession", {
+            id: tab.sessionId.slice(-5).toUpperCase(),
+          })
+        : language.t("home.sessions.draftSession", { id: tab.draftID.slice(-5).toUpperCase() })
+    return sessionRowLabel(tabs.info[tabKey(tab)], fallback)
   })
 
   const server = () => {

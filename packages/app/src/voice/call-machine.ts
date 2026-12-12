@@ -1,7 +1,7 @@
 import type { ServerConnection } from "@/runtime/server/registry"
 import type { VoiceFailure } from "./transport"
 
-/** Bounds the module load, microphone prompt, active-call IPC and WebRTC join; above the join's own 35 s timeout. */
+/** Bounds microphone permission, audio setup and the local Moonshine stream start. */
 export const CONNECT_TIMEOUT = 45_000
 
 /** Bounds the teardown before Call is offered again; above the transport's 1 s close handshake. */
@@ -46,7 +46,7 @@ export type VoiceCallEvent<TCtx = unknown> =
   | { type: "connect.succeeded"; attempt: number }
   | { type: "connect.failed"; attempt: number; failure: VoiceFailureReason }
   | { type: "connect.timeout"; attempt: number }
-  /** The transport closed, or a send on it failed. */
+  /** The microphone or recognition pipeline failed, or a session handoff failed. */
   | { type: "call.dropped"; attempt: number; failure: VoiceFailureReason }
   | { type: "level.updated"; attempt: number; mic: number; speaker: number }
   | { type: "caption.updated"; attempt: number; utterance: number; speaker: VoiceSpeaker; text: string }
@@ -54,7 +54,7 @@ export type VoiceCallEvent<TCtx = unknown> =
   | { type: "end.timeout"; attempt: number }
 
 export type VoiceCallEffect<TCtx = unknown> =
-  /** Opens a transport; dispatch `connect.succeeded` or `connect.failed`, and `connect.timeout` after `timeout`. */
+  /** Starts local microphone and recognition; dispatch `connect.succeeded` or `connect.failed` before `timeout`. */
   | {
       type: "connect"
       attempt: number
@@ -68,7 +68,7 @@ export type VoiceCallEffect<TCtx = unknown> =
   | { type: "activate"; attempt: number; sync?: VoiceViewedSession }
   | { type: "instructions"; attempt: number; viewing: VoiceViewedSession }
   | { type: "mute"; attempt: number; muted: boolean }
-  /** Closes the dropped attempt's transport; the call keeps its delegation-free state for Rejoin. */
+  /** Releases the dropped attempt's local audio; the call keeps state for Rejoin. */
   | { type: "disconnect"; attempt: number }
   /** Releases the whole call; dispatch `end.settled` once done, or `end.timeout` after `timeout`. */
   | { type: "teardown"; attempt: number; timeout: number }

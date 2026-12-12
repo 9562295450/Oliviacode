@@ -10,6 +10,12 @@ import { folder, matchModels, SessionSearch } from "./search"
 
 type Request = { id: string; sessionID: string; transcript: string[] }
 
+export type VoiceSelection = {
+  agent: string
+  model: { providerID: string; modelID: string }
+  variant?: string
+}
+
 export class VoiceTools {
   readonly replies = new ReplyWatch()
   private observed = new Map<string, Map<string, string[]>>()
@@ -23,6 +29,8 @@ export class VoiceTools {
       open: (session: SessionInfo, signal: AbortSignal) => Promise<void>
       /** Session IDs with an open tab. */
       tabs: () => string[]
+      /** The live composer selection, if this is the session currently shown in the call. */
+      selection?: (sessionID: string) => VoiceSelection | undefined
     },
   ) {}
 
@@ -32,6 +40,17 @@ export class VoiceTools {
       .catch(() =>
         JSON.stringify({ error: "Tool request failed. Do not claim it succeeded or resend an uncertain admission." }),
       )
+  }
+
+  /** Sends a finalized local transcript through the same session prompt path as a voice tool handoff. */
+  async sendUtterance(text: string, sessionID: string, requestID: string, signal: AbortSignal) {
+    const result = (await this.execute(
+      { call_id: requestID, name: "send_message", arguments: JSON.stringify({ text, delivery: "steer" }) },
+      { id: requestID, sessionID, transcript: [] },
+      signal,
+    )) as { admitted?: boolean }
+
+    if (!result.admitted) throw new Error("The voice transcript was not admitted to the session.")
   }
 
   /** Marks what the delegation read aloud as heard, and returns it. */
@@ -194,6 +213,7 @@ export class VoiceTools {
       const prompt = { sessionID, promptID: id, title: session.title ?? session.id, instruction: args.text }
       const explained = this.explained.get(sessionID)
       const full = explained === undefined || Date.now() - explained > headerLapse
+      const selection = this.screen.selection?.(sessionID)
 
       // Like a typed steer, move blocking shells and subagents to the background so the agent reads it next. Tried
       // once and briefly: the steer goes either way, and an idle session makes it a no-op.
@@ -202,20 +222,58 @@ export class VoiceTools {
           .background({ sessionID }, { signal: AbortSignal.any([signal, AbortSignal.timeout(1500)]) })
           .catch(() => undefined)
       signal.throwIfAborted()
+
+      // Mirror the normal composer: voice steers apply the visible picker selection before admission, while queued
+      // prompts keep it in metadata so they do not reconfigure a turn that is still running.
+      if (session.revert) await api.session.revert.commit({ sessionID }, options)
+
+      if (selection && delivery === "steer") {
+        if (session.agent !== selection.agent) await api.session.switchAgent({ sessionID, agent: selection.agent }, options)
+
+        const currentModel = session.model
+        const sameModel =
+          !session.revert &&
+          session.agent === selection.agent &&
+          currentModel?.providerID === selection.model.providerID &&
+          currentModel?.id === selection.model.modelID &&
+          currentModel?.variant === selection.variant
+
+        if (!sameModel)
+          await api.session.switchModel(
+            {
+              sessionID,
+              model: { id: selection.model.modelID, providerID: selection.model.providerID, variant: selection.variant },
+            },
+            options,
+          )
+      }
+
       // Register before admission: a network failure may still have delivered
       // the prompt. Keep this ID's watch across a dropped call and Rejoin.
       this.replies.sent(prompt)
 
+      const text = formatHandoff({
+        instruction: args.text,
+        transcript: request.transcript,
+        context: `Session ${JSON.stringify(prompt.title)} in project ${JSON.stringify(folder(session.location.directory))}.`,
+        full,
+      })
       const admission = {
         sessionID,
         id,
         delivery,
-        text: formatHandoff({
-          instruction: args.text,
-          transcript: request.transcript,
-          context: `Session ${JSON.stringify(prompt.title)} in project ${JSON.stringify(folder(session.location.directory))}.`,
-          full,
-        }),
+        text,
+        metadata: selection
+          ? {
+              displayText: args.text,
+              agent: selection.agent,
+              model: {
+                providerID: selection.model.providerID,
+                modelID: selection.model.modelID,
+                ...(selection.variant ? { variant: selection.variant } : {}),
+              },
+            }
+          : undefined,
       }
 
       const result = await this.ctx.data.session.prompt(admission).then(

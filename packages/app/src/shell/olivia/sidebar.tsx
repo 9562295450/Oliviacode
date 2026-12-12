@@ -1,6 +1,7 @@
 import { For, Show, createMemo, createSignal } from "solid-js"
 import { createMediaQuery } from "@solid-primitives/media"
 import { Icon } from "@opencode/ui/icon"
+import { useLanguage } from "@/runtime/i18n/language"
 import { useCommand } from "@/shell/commands/command"
 import { useCurrentRoute } from "@/shell/state/layout"
 import { tabKey, useTabs, type Tab } from "@/shell/tabs/tabs"
@@ -21,6 +22,7 @@ export function OliviaSidebar() {
   // The build channel, not a fixed word: a release build carries no channel badge at all.
   const channel = import.meta.env.VITE_OPENCODE_CHANNEL ?? "dev"
   const tabs = useTabs()
+  const language = useLanguage()
   const command = useCommand()
   const route = useCurrentRoute()
 
@@ -39,13 +41,21 @@ export function OliviaSidebar() {
     return current.type === "session" && current.sessionId === tab.sessionId
   }
 
-  const label = (tab: Tab) =>
-    sessionRowLabel(
-      tabs.info[tabKey(tab)],
-      tab.type === "draft" ? "New session" : "Untitled session",
-    )
+  const label = (tab: Tab) => {
+    const info = tabs.info[tabKey(tab)]
+    const named = sessionRowLabel(info, "")
 
-  // Untitled rows are indistinguishable by name, so every row carries its folder.
+    if (named) return named
+    if (tab.type === "draft") {
+      const id = tab.draftID.slice(-5).toUpperCase()
+      return language.t("home.sessions.draftSession", { id })
+    }
+    const id = tab.sessionId.slice(-5).toUpperCase()
+
+    return language.t(info?.prompted ? "home.sessions.unnamed" : "home.sessions.emptySession", { id })
+  }
+
+  // Keep the project visible so sessions from different repositories stay easy to scan.
   const folder = (tab: Tab) => tabs.info[tabKey(tab)]?.directory?.split(/[\\/]/).filter(Boolean).at(-1)
 
   const select = (tab: Tab) => tabs.select(tab)
@@ -109,40 +119,40 @@ export function OliviaSidebar() {
               <div
                 data-slot="olivia-row"
                 data-active={active(tab) ? "" : undefined}
+                data-empty={
+                  sessionRowLabel(tabs.info[tabKey(tab)], "") ? undefined : ""
+                }
                 data-owl-talon={active(tab) ? "" : undefined}
-                role="button"
-                tabindex="0"
-                aria-current={active(tab) ? "page" : undefined}
-                onClick={() => select(tab)}
-                onKeyDown={(event) => {
-                  if (event.key !== "Enter" && event.key !== " ") return
-                  event.preventDefault()
-                  select(tab)
-                }}
+                style={{ "--olivia-row-index": index() }}
               >
-                <span data-slot="olivia-row-index" aria-hidden="true">
-                  {String(index() + 1).padStart(2, "0")}
-                </span>
-                <span data-slot="olivia-row-dot" data-active={active(tab) ? "" : undefined} aria-hidden="true" />
-                <span data-slot="olivia-row-title" title={label(tab)}>
-                  {label(tab)}
-                </span>
-                <Show when={folder(tab)}>
-                  {(name) => (
-                    <span data-slot="olivia-row-dir" title={tabs.info[tabKey(tab)]?.directory}>
-                      {name()}
-                    </span>
-                  )}
-                </Show>
+                <button
+                  type="button"
+                  data-slot="olivia-row-open"
+                  aria-label={`Open ${label(tab)}`}
+                  aria-current={active(tab) ? "page" : undefined}
+                  onClick={() => select(tab)}
+                >
+                  <span data-slot="olivia-row-index" aria-hidden="true">
+                    {String(index() + 1).padStart(2, "0")}
+                  </span>
+                  <span data-slot="olivia-row-dot" data-active={active(tab) ? "" : undefined} aria-hidden="true" />
+                  <span data-slot="olivia-row-title" title={label(tab)}>
+                    {label(tab)}
+                  </span>
+                  <Show when={folder(tab)}>
+                    {(name) => (
+                      <span data-slot="olivia-row-dir" title={tabs.info[tabKey(tab)]?.directory}>
+                        {name()}
+                      </span>
+                    )}
+                  </Show>
+                </button>
                 <button
                   type="button"
                   data-slot="olivia-row-close"
                   title="Close session"
                   aria-label={`Close ${label(tab)}`}
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    close(tab)
-                  }}
+                  onClick={() => close(tab)}
                 >
                   <Icon name="xmark-small" />
                 </button>

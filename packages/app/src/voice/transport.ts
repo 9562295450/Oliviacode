@@ -53,6 +53,7 @@ export class VoiceTransport {
   constructor(
     private readonly inputOptions: {
       voice: OpenCodeClient["experimental"]["voice"]
+      localSpeech?: boolean
       event: (event: VoiceEvent) => void
       levels: (input: number, output: number) => void
       dropped: () => void
@@ -61,6 +62,7 @@ export class VoiceTransport {
     // A media element pulls the remote track in Chromium. A Web Audio-only
     // sink can report silence even while RTP is arriving.
     this.audio.autoplay = true
+    this.audio.muted = this.inputOptions.localSpeech ?? false
     this.channel.onmessage = (message: MessageEvent<string>) => {
       const event = decodeEvent(message.data)
 
@@ -105,6 +107,10 @@ export class VoiceTransport {
       track.enabled = !muted
     })
     this.send({ type: muted ? "session.input_audio.mute" : "session.input_audio.unmute" })
+  }
+
+  setLocalSpeech(enabled: boolean) {
+    this.audio.muted = enabled
   }
 
   /** The call runs on the server's own OpenAI key, so its data channel can update the backend's instructions. */

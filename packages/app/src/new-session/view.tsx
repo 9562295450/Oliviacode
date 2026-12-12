@@ -38,6 +38,8 @@ import { NewSessionBranch } from "./workspace/selector"
 import { NewSessionBrickBreaker } from "./brick-breaker"
 import { NewSessionPinBoard } from "./pin-board"
 import { NewSessionWordmark } from "./wordmark"
+import { OwlMark } from "@/shell/olivia/owl"
+import "./new-session.css"
 import {
   createWordmarkState,
   selectBrickBreaker,
@@ -69,6 +71,7 @@ export function NewSessionView(props: {
   )
 
   const settings = useSettings()
+  const language = useLanguage()
 
   const [wordmark, setWordmark] = createSignal(createWordmarkState(false))
   const [logo, setLogo] = createSignal<HTMLDivElement>()
@@ -102,8 +105,17 @@ export function NewSessionView(props: {
           active={props.composer.state.drag === "active"}
           input={props.composer.model.selection.current()?.capabilities.input}
         />
-        <div data-slot="new-session-console" class="absolute inset-x-0 bottom-0 flex justify-center px-6 pb-7">
-          <div class={NEW_SESSION_CONTENT_WIDTH}>
+        <div
+          data-slot="new-session-stage"
+          class="absolute inset-x-0 top-0 flex items-center justify-center overflow-y-auto px-6 py-8"
+        >
+          <section data-slot="new-session-welcome" class="w-full max-w-[880px]">
+            <div data-slot="new-session-visual" aria-hidden="true">
+              <span data-slot="new-session-orbit" />
+              <span data-slot="new-session-orbit" data-orbit="outer" />
+              <span data-slot="new-session-orbit-dot" />
+              <span data-slot="new-session-mark"><OwlMark size={32} /></span>
+            </div>
             <div data-slot="new-session-masthead">
               <NewSessionWordmark
                 ref={setLogo}
@@ -113,6 +125,61 @@ export function NewSessionView(props: {
                 sound={settings.sounds.interfaceEnabled}
               />
             </div>
+            <p data-slot="new-session-eyebrow">{language.t("home.welcome.eyebrow")}</p>
+            <h1 data-slot="new-session-heading">{language.t("home.welcome.title")}</h1>
+            <p data-slot="new-session-description">{language.t("home.welcome.description")}</p>
+            <div data-slot="new-session-starters" role="group" aria-label={language.t("home.welcome.starters")}>
+              <button
+                type="button"
+                data-slot="new-session-starter"
+                onClick={() => {
+                  props.composer.onInput(language.t("home.welcome.explore.prompt"))
+                  props.composer.restoreFocus()
+                }}
+              >
+                <span data-slot="new-session-starter-index">01</span>
+                <span data-slot="new-session-starter-copy">
+                  <strong>{language.t("home.welcome.explore.title")}</strong>
+                  <span>{language.t("home.welcome.explore.description")}</span>
+                </span>
+                <span data-slot="new-session-starter-arrow" aria-hidden="true">↗</span>
+              </button>
+              <button
+                type="button"
+                data-slot="new-session-starter"
+                onClick={() => {
+                  props.composer.onInput(language.t("home.welcome.fix.prompt"))
+                  props.composer.restoreFocus()
+                }}
+              >
+                <span data-slot="new-session-starter-index">02</span>
+                <span data-slot="new-session-starter-copy">
+                  <strong>{language.t("home.welcome.fix.title")}</strong>
+                  <span>{language.t("home.welcome.fix.description")}</span>
+                </span>
+                <span data-slot="new-session-starter-arrow" aria-hidden="true">↗</span>
+              </button>
+              <button
+                type="button"
+                data-slot="new-session-starter"
+                onClick={() => {
+                  props.composer.onInput(language.t("home.welcome.build.prompt"))
+                  props.composer.restoreFocus()
+                }}
+              >
+                <span data-slot="new-session-starter-index">03</span>
+                <span data-slot="new-session-starter-copy">
+                  <strong>{language.t("home.welcome.build.title")}</strong>
+                  <span>{language.t("home.welcome.build.description")}</span>
+                </span>
+                <span data-slot="new-session-starter-arrow" aria-hidden="true">↗</span>
+              </button>
+            </div>
+            <NewSessionTips selection={props.composer.model.selection} onDone={props.composer.restoreFocus} />
+          </section>
+        </div>
+        <div data-slot="new-session-console" class="absolute inset-x-0 bottom-0 flex justify-center px-6 pb-7">
+          <div class={NEW_SESSION_CONTENT_WIDTH}>
             <div class="mt-6 flex flex-col gap-3">
               <div data-slot="new-session-composer" class="flex flex-col gap-1">
                 <div class="relative z-10">
@@ -160,7 +227,6 @@ export function NewSessionView(props: {
             />
           )}
         </Show>
-        <NewSessionTips selection={props.composer.model.selection} onDone={props.composer.restoreFocus} />
       </div>
     </div>
   )
@@ -219,12 +285,12 @@ function NewSessionTips(props: { selection: ComposerModel["model"]["selection"];
 
   return (
     <Show when={presence.present()}>
-      <div class="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-10">
+      <div class="pointer-events-none relative z-10 mt-13 flex justify-center px-4">
         <div
           ref={setRef}
           data-component="new-session-tip"
           data-visible={tip()}
-          class="group/new-session-tip pointer-events-auto relative flex h-6 max-w-full items-center transition-[opacity,transform] duration-[250ms] ease-[cubic-bezier(0.215,0.61,0.355,1)] motion-reduce:transition-none"
+          class="group/new-session-tip pointer-events-auto relative flex min-h-9 max-w-full items-center rounded-full border border-v2-border-border-muted bg-v2-background-bg-layer-02/80 px-2 shadow-[0_8px_28px_color-mix(in_srgb,black_20%,transparent)] backdrop-blur-xl transition-[opacity,transform,border-color] duration-[250ms] ease-[cubic-bezier(0.215,0.61,0.355,1)] motion-reduce:transition-none"
           classList={{ "data-[visible=false]:animate-out fade-out slide-out-to-bottom-4": true }}
         >
           <button

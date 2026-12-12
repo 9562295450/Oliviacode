@@ -648,7 +648,7 @@ export function ActiveSessionComposerRegion(props: {
             // The container for the composer's `cqw` caps: only the composer re-evaluates as a panel beside it
             // animates the chat's width.
             <div class="@container">
-              <VoiceComposer session={props.session.data.info()}>
+              <VoiceComposer session={props.session.data.info()} selection={props.model.voiceSelection}>
                 <Composer
                   model={props.model.composer}
                   borderUnderlay

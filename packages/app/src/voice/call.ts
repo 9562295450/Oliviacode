@@ -1,11 +1,7 @@
 import type { SessionInfo } from "@opencode/client/promise"
 import type { ServerCtx } from "@/runtime/server/runtime"
 import type { Platform } from "@/runtime/platform/platform"
-import { TranscriptTail } from "./tail"
-import { VoiceTools } from "./tools"
-import { VoiceFailure, VoiceTransport } from "./transport"
-import { delegatorInstructions } from "./spec"
-import type { VoiceEvent } from "./protocol"
+import { VoiceTools, type VoiceSelection } from "./tools"
 import {
   isConnecting,
   isMuted,
@@ -15,224 +11,150 @@ import {
   type VoiceFailureReason,
   type VoiceViewedSession,
 } from "./call-machine"
-import {
-  createVoiceDelegationState,
-  delegating,
-  responseEvent,
-  transitionVoiceDelegation,
-  type VoiceDelegationEffect,
-  type VoiceDelegationEvent,
-} from "./machine"
-import {
-  createVoiceReplyState,
-  replyCommentary,
-  transitionVoiceReply,
-  type VoiceReplyEffect,
-  type VoiceReplyEvent,
-} from "./reply-machine"
+import { createVoiceReplyState, transitionVoiceReply, type VoiceReplyEffect, type VoiceReplyEvent } from "./reply-machine"
 import { INITIAL_VOICE_GATE_STATE, transitionVoiceGate, voiceGateDelay } from "./gate-machine"
+import type { createKokoroVoice } from "./kokoro"
+import type { createMoonshineVoice, MoonshineStream } from "./moonshine"
 
-/** Runs one call's transports, tools and delegations for the call machine in `context.tsx`. */
+type ActiveCall = {
+  attempt: number
+  abort: AbortController
+  microphone?: MediaStream
+  audio?: AudioContext
+  source?: MediaStreamAudioSourceNode
+  processor?: ScriptProcessorNode
+  silentGain?: GainNode
+  recognizer?: MoonshineStream
+  platformActive?: boolean
+}
+
+class VoiceCallFailure extends Error {
+  constructor(readonly reason: VoiceFailureReason) {
+    super(reason)
+  }
+}
+
+/** Local Moonshine transcription feeds the selected session; Kokoro optionally reads its reply. */
 export function createVoiceCall(input: {
   ctx: ServerCtx
   platform: Platform
-  /** Shows the session on screen; rejects unless the route really changed. */
   open: (session: SessionInfo, signal: AbortSignal) => Promise<void>
-  /** Session IDs with an open tab. */
   tabs: () => string[]
+  selection: (sessionID: string) => VoiceSelection | undefined
   call: () => VoiceCallState<ServerCtx>
   dispatch: (event: VoiceCallEvent<ServerCtx>) => void
+  kokoro: ReturnType<typeof createKokoroVoice>
+  moonshine: ReturnType<typeof createMoonshineVoice>
 }) {
-  const tail = new TranscriptTail()
+  const tools = new VoiceTools(input.ctx, { open: input.open, tabs: input.tabs, selection: input.selection })
+  let connection: ActiveCall | undefined
   let gates = INITIAL_VOICE_GATE_STATE
-  // Reused by every meter tick, so a quiet tick allocates nothing.
-  const speech = { type: "speech" as const, user: false, assistant: false, now: 0 }
-  const tools = new VoiceTools(input.ctx, { open: input.open, tabs: input.tabs })
-
-  // The attempt's transport, from the start of its join until it drops or the call ends.
-  let connection: { attempt: number; transport: VoiceTransport } | undefined
-  let delegations = createVoiceDelegationState()
-  // Timers and tool aborts of open delegations; the machine decides when each ends.
-  const handles = new Map<string, { timer?: ReturnType<typeof setTimeout>; abort?: AbortController }>()
   let replies = createVoiceReplyState()
-  // The reply machine's pending gate or retry timer, and its history read.
   let replyTimer: ReturnType<typeof setTimeout> | undefined
   let replyAbort: AbortController | undefined
+  let utterance = 0
 
   const unlisten = input.ctx.sdk.event.on("session.idle", (event) => {
     if (tools.replies.sessions.includes(event.data.sessionID))
       dispatchReply({ type: "sessions.dirty", sessionIDs: [event.data.sessionID] })
   })
 
-  async function join(attempt: number, viewing: VoiceViewedSession, muted: boolean) {
-    // The call may have dropped or ended while the previous transport closed.
-    if (!isConnecting(input.call(), attempt)) throw new VoiceFailure("connection")
+  async function join(attempt: number, _viewing: VoiceViewedSession, muted: boolean) {
+    if (!isConnecting(input.call(), attempt) || !input.moonshine.ready()) throw new VoiceCallFailure("connection")
+
+    const active: ActiveCall = { attempt, abort: new AbortController() }
+    connection = active
     gates = transitionVoiceGate(gates, { type: "reset" })
 
-    const transport = new VoiceTransport({
-      voice: input.ctx.sdk.api.experimental.voice,
-      event: (event) => {
-        if (connection?.transport === transport) eventReceived(attempt, event)
+    if (input.platform.requestMicrophone && !(await input.platform.requestMicrophone()))
+      throw new VoiceCallFailure("microphone")
+    active.abort.signal.throwIfAborted()
+    await input.platform.setVoiceCallActive?.(true)
+    active.platformActive = true
+    active.abort.signal.throwIfAborted()
+
+    if (!navigator.mediaDevices?.getUserMedia) throw new VoiceCallFailure("microphone")
+    try {
+      active.microphone = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      })
+    } catch {
+      throw new VoiceCallFailure("microphone")
+    }
+    active.abort.signal.throwIfAborted()
+
+    const streamID = `oliviacode-voice-${attempt}`
+    const lineNumbers = new Map<string, number>()
+    const lineTexts = new Map<string, string>()
+    const submitted = new Set<string>()
+
+    const reportLine = (line: { id: string; text: string }) => {
+      const text = line.text.trim()
+      if (!text) return
+      let number = lineNumbers.get(line.id)
+      if (number === undefined) {
+        number = ++utterance
+        lineNumbers.set(line.id, number)
+      }
+      if (lineTexts.get(line.id) === text) return
+      lineTexts.set(line.id, text)
+      input.kokoro.interrupt()
+      gates = transitionVoiceGate(gates, { type: "heard", speaker: "user", now: Date.now() })
+      input.dispatch({ type: "caption.updated", attempt, utterance: number, speaker: "user", text })
+    }
+
+    active.recognizer = await input.moonshine.createStream(streamID, {
+      onLineStarted: ({ line }) => reportLine(line),
+      onLineTextChanged: ({ line }) => reportLine(line),
+      onLineCompleted: ({ line }) => {
+        reportLine(line)
+        const text = line.text.trim()
+        if (!text || submitted.has(line.id) || connection !== active) return
+        submitted.add(line.id)
+        const target = viewedSession(input.call())
+        if (!target) return
+        const requestID = `moonshine-${attempt}-${line.id}`
+        void tools
+          .sendUtterance(text, target.id, requestID, active.abort.signal)
+          .then(() => {
+            gates = transitionVoiceGate(gates, { type: "answer", now: Date.now() })
+            dispatchReply({ type: "sessions.dirty", sessionIDs: [target.id] })
+          })
+          .catch(() => {
+            if (connection === active && !active.abort.signal.aborted)
+              input.dispatch({ type: "call.dropped", attempt, failure: "connection" })
+          })
       },
-      levels: (mic, speaker) => {
-        if (connection?.transport !== transport) return
-        speech.user = !isMuted(input.call()) && mic > 0.015
-        speech.assistant = speaker > 0.005
-        speech.now = Date.now()
-        gates = transitionVoiceGate(gates, speech)
-        input.dispatch({ type: "level.updated", attempt, mic, speaker })
-      },
-      dropped: () => {
-        if (connection?.transport === transport) input.dispatch({ type: "call.dropped", attempt, failure: "dropped" })
+      onError: () => {
+        if (connection === active) input.dispatch({ type: "call.dropped", attempt, failure: "connection" })
       },
     })
+    active.abort.signal.throwIfAborted()
 
-    connection = { attempt, transport }
-
-    if (input.platform.requestMicrophone && !(await input.platform.requestMicrophone()))
-      throw new VoiceFailure("microphone")
-    transport.signal.throwIfAborted()
-    await input.platform.setVoiceCallActive?.(true)
-    transport.signal.throwIfAborted()
-    await transport.join(viewing, tail.lines)
-    transport.signal.throwIfAborted()
-    transport.mute(muted)
-  }
-
-  /** Sends on the attempt's transport; a send that fails drops that attempt. */
-  function send(attempt: number, failure: VoiceFailureReason, write: (transport: VoiceTransport) => void) {
-    const transport = connection?.attempt === attempt ? connection.transport : undefined
-
-    if (!transport) return
-    void Promise.resolve()
-      .then(() => write(transport))
-      .catch(() => input.dispatch({ type: "call.dropped", attempt, failure }))
-  }
-
-  function instructions(attempt: number, viewing: VoiceViewedSession) {
-    send(attempt, "connection", (transport) => transport.instructions(delegatorInstructions(viewing, tail.lines)))
-  }
-
-  function eventReceived(attempt: number, event: VoiceEvent) {
-    if (event.type === "session.input_transcript.delta" || event.type === "session.output_transcript.delta") {
-      const speaker = event.type === "session.input_transcript.delta" ? "user" : "assistant"
-      const text = tail.append(speaker, event.delta ?? "")
-      const utterance = tail.latest
-
-      gates = transitionVoiceGate(gates, { type: "heard", speaker, now: Date.now() })
-
-      if (utterance !== undefined) input.dispatch({ type: "caption.updated", attempt, utterance, speaker, text })
-
-      return
+    active.audio = new AudioContext()
+    await active.audio.resume()
+    active.abort.signal.throwIfAborted()
+    active.source = active.audio.createMediaStreamSource(active.microphone)
+    active.processor = active.audio.createScriptProcessor(4096, 1, 1)
+    active.silentGain = active.audio.createGain()
+    active.silentGain.gain.value = 0
+    active.processor.onaudioprocess = (event) => {
+      if (connection !== active || active.abort.signal.aborted) return
+      const samples = event.inputBuffer.getChannelData(0)
+      let energy = 0
+      for (let index = 0; index < samples.length; index += 1) energy += samples[index] * samples[index]
+      const level = Math.sqrt(energy / samples.length)
+      const now = Date.now()
+      const user = !isMuted(input.call()) && level > 0.015
+      const assistant = input.kokoro.view().status === "speaking"
+      gates = transitionVoiceGate(gates, { type: "speech", user, assistant, now })
+      input.dispatch({ type: "level.updated", attempt, mic: user ? level : 0, speaker: assistant ? 0.02 : 0 })
+      active.recognizer?.addAudio(samples, event.inputBuffer.sampleRate)
     }
-
-    if (event.type === "session.delegation.created" && event.delegation) {
-      const id = event.delegation.id
-      const viewing = viewedSession(input.call())
-
-      // A repeated event is harmless: the tail keeps the reservation and the delegation machine ignores it.
-      if (!viewing) return
-      dispatch({ type: "delegation.created", id, sessionID: viewing.id, transcript: tail.capture(id) })
-
-      return
-    }
-
-    // The transport already dropped the call for a fatal error; any other one rejected a single client event.
-    if (event.type === "error") console.warn("[voice] Live rejected a client event", event.error)
-    const next = responseEvent(event)
-
-    if (next) dispatch(next)
-  }
-
-  function dispatch(event: VoiceDelegationEvent) {
-    const next = transitionVoiceDelegation(delegations, event)
-    delegations = next.state
-    next.effects.forEach(perform)
-    dispatchReply({ type: "delegations.changed", delegating: delegating(delegations) })
-  }
-
-  function perform(effect: VoiceDelegationEffect) {
-    if (effect.type === "deadline") {
-      const handle = handles.get(effect.id) ?? {}
-      clearTimeout(handle.timer)
-      handle.timer = setTimeout(
-        () =>
-          dispatch({
-            type: "delegation.timeout",
-            id: effect.id,
-            attempt: effect.attempt,
-            channelOpen: !!connection?.transport.canSend,
-          }),
-        effect.ms,
-      )
-      handles.set(effect.id, handle)
-
-      return
-    }
-
-    if (effect.type === "round") {
-      const transport = connection?.transport
-
-      if (!transport) return
-      const abort = new AbortController()
-      handles.set(effect.id, { ...handles.get(effect.id), abort })
-      void runRound(effect, AbortSignal.any([abort.signal, transport.signal]))
-
-      return
-    }
-
-    if (effect.type === "abort") {
-      handles.get(effect.id)?.abort?.abort()
-
-      return
-    }
-
-    if (effect.type === "outputs") {
-      if (!connection) return
-      send(connection.attempt, "connection", (transport) => {
-        effect.outputs.forEach((output) =>
-          transport.send({ type: "response.item.create", item: { type: "function_call_output", ...output } }),
-        )
-        transport.send({ type: "response.create", event_id: effect.requestID })
-        dispatchReply({ type: "sessions.dirty", sessionIDs: tools.replies.sessions })
-      })
-
-      return
-    }
-
-    const handle = handles.get(effect.id)
-    clearTimeout(handle?.timer)
-    handle?.abort?.abort()
-    handles.delete(effect.id)
-
-    if (effect.outcome === "discarded") {
-      tools.discard(effect.id)
-      tail.release(effect.id)
-
-      return
-    }
-
-    // Responses final text goes to Live directly; never append it again.
-    dispatchReply({ type: "replies.heard", heard: tools.answered(effect.id) })
-    tail.accept(effect.id)
-    gates = transitionVoiceGate(gates, { type: "answer", now: Date.now() })
-  }
-
-  async function runRound(effect: Extract<VoiceDelegationEffect, { type: "round" }>, signal: AbortSignal) {
-    // open_session moves the rest of this request onto the session it opened.
-    const request = { ...effect.request }
-
-    // Serial execution preserves dependencies between tools in one round.
-    for (const call of effect.calls) {
-      const output = await tools.run(call, request, signal)
-      dispatch({
-        type: "tool.completed",
-        id: effect.id,
-        attempt: effect.attempt,
-        sessionID: request.sessionID,
-        output: { call_id: call.call_id, output },
-      })
-    }
+    active.source.connect(active.processor)
+    active.processor.connect(active.silentGain)
+    active.silentGain.connect(active.audio.destination)
+    active.microphone.getAudioTracks().forEach((track) => (track.enabled = !muted))
   }
 
   function dispatchReply(event: VoiceReplyEvent) {
@@ -259,103 +181,100 @@ export function createVoiceCall(input: {
           () => dispatchReply({ type: "fetch.failed", attempt: effect.attempt, sessionID: effect.sessionID }),
         )
         .finally(() => clearTimeout(timeout))
-
       return
     }
 
     if (effect.type === "fetch.abort") {
       replyAbort?.abort()
-
       return
     }
 
     if (effect.type === "hold") {
       gates = transitionVoiceGate(gates, { type: "hold", now: Date.now() })
-
-      // The gates move with speech, so each wait ends by asking them again.
       const check = () => {
         const ms = voiceGateDelay(gates, Date.now())
-
         if (!ms) return dispatchReply({ type: "gate.opened", attempt: effect.attempt })
         replyTimer = setTimeout(check, ms)
       }
-
       clearTimeout(replyTimer)
       replyTimer = setTimeout(check, 0)
-
       return
     }
 
     if (effect.type === "retry") {
       clearTimeout(replyTimer)
       replyTimer = setTimeout(() => dispatchReply({ type: "retry.due", attempt: effect.attempt }), effect.ms)
-
       return
     }
 
     if (effect.type === "wait.clear") {
       clearTimeout(replyTimer)
       gates = transitionVoiceGate(gates, { type: "release" })
-
       return
     }
 
     if (!connection) return
     const reply = effect.reply
-    send(connection.attempt, "dropped", (transport) => {
-      transport.send({ type: "session.commentary.append", delegation_id: null, content: replyCommentary(reply) })
-      tools.replies.heard(reply.sessionID, [reply.messageID])
-      gates = transitionVoiceGate(gates, { type: "announced", now: Date.now() })
-      dispatchReply({ type: "announce.succeeded", attempt: effect.attempt, reply })
-    })
+    utterance += 1
+    input.dispatch({ type: "caption.updated", attempt: connection.attempt, utterance, speaker: "assistant", text: reply.text })
+    const spoken = reply.text.replace(/```[\s\S]*?```/g, "").split(/\n\s*\n/)[0]?.trim().slice(0, 800)
+    if (spoken) {
+      input.kokoro.push(spoken)
+      input.kokoro.flush()
+    }
+    tools.replies.heard(reply.sessionID, [reply.messageID])
+    gates = transitionVoiceGate(gates, { type: "announced", now: Date.now() })
+    dispatchReply({ type: "announce.succeeded", attempt: effect.attempt, reply })
   }
 
-  /** Closes the transport and releases the active-call IPC; delegations cannot outlive their transport. */
   function release() {
-    const transport = connection?.transport
+    const active = connection
     connection = undefined
+    replyAbort?.abort()
+    clearTimeout(replyTimer)
+    input.kokoro.interrupt()
     dispatchReply({ type: "call.disconnected" })
-    dispatch({ type: "call.reset" })
-    tail.clearReservations()
+    if (!active) return Promise.resolve()
 
-    if (!transport) return Promise.resolve()
-
-    return Promise.all([transport.close(), input.platform.setVoiceCallActive?.(false).catch(() => undefined)]).then(
-      () => undefined,
-    )
+    active.abort.abort()
+    if (active.processor) active.processor.onaudioprocess = null
+    active.source?.disconnect()
+    active.processor?.disconnect()
+    active.silentGain?.disconnect()
+    active.microphone?.getTracks().forEach((track) => track.stop())
+    const stopped = active.recognizer?.close() ?? Promise.resolve()
+    const closed = active.audio?.close().catch(() => undefined) ?? Promise.resolve()
+    const inactive = active.platformActive ? input.platform.setVoiceCallActive?.(false).catch(() => undefined) : undefined
+    return Promise.all([stopped, closed, inactive]).then(() => undefined)
   }
 
   return {
-    /** Settles once the attempt's result is dispatched. */
     connect(attempt: number, viewing: VoiceViewedSession, muted: boolean) {
       return join(attempt, viewing, muted).then(
         () => input.dispatch({ type: "connect.succeeded", attempt }),
-        (error) =>
-          input.dispatch({
-            type: "connect.failed",
-            attempt,
-            failure: error instanceof VoiceFailure ? error.reason : "connection",
-          }),
+        (error) => {
+          if (error instanceof VoiceCallFailure)
+            input.dispatch({ type: "connect.failed", attempt, failure: error.reason })
+          else input.dispatch({ type: "connect.failed", attempt, failure: "connection" })
+        },
       )
     },
-    activate(attempt: number, sync?: VoiceViewedSession) {
-      if (sync) instructions(attempt, sync)
+    activate(_attempt: number, _sync?: VoiceViewedSession) {
       dispatchReply({ type: "call.connected", sessionIDs: tools.replies.sessions })
     },
-    instructions,
-    mute(attempt: number, muted: boolean) {
-      send(attempt, "dropped", (transport) => transport.mute(muted))
+    /** The local path follows the session shown in the UI; it needs no remote instruction update. */
+    instructions(_attempt: number, _viewing: VoiceViewedSession) {},
+    mute(_attempt: number, muted: boolean) {
+      connection?.microphone?.getAudioTracks().forEach((track) => (track.enabled = !muted))
     },
     disconnect(attempt: number) {
       if (connection?.attempt !== attempt) return Promise.resolve()
-
       return release()
     },
     dispose() {
       unlisten()
       const released = release()
       dispatchReply({ type: "disposed" })
-
       return released
     },
   }

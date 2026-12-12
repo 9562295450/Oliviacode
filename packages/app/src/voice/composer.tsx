@@ -1,4 +1,3 @@
-import { motionTuning } from "@opencode/ui/motion-tuning"
 import { Button } from "@opencode/ui/button"
 import { Icon } from "@opencode/ui/icon"
 import { IconButton } from "@opencode/ui/icon-button"
@@ -6,15 +5,14 @@ import { Loader } from "@opencode/ui/loader"
 import { Schema } from "effect"
 import { makeEventListener } from "@solid-primitives/event-listener"
 import { createEffect, createSignal, For, onCleanup, onMount, Show, untrack, type ParentProps } from "solid-js"
-import { createStore } from "solid-js/store"
 import type { SessionInfo } from "@opencode/client/promise"
 import { useServer } from "@/runtime/server/current"
 import { useLanguage } from "@/runtime/i18n/language"
 import { usePlatform } from "@/runtime/platform/platform"
 import { Persist, persisted } from "@/runtime/persistence/storage"
 import { Persistence } from "@/runtime/persistence/schema"
-import en from "@/runtime/i18n/en"
 import { useVoice } from "./context"
+import type { VoiceSelection } from "./tools"
 import {
   canGrabVoicePanel,
   canToggleVoiceCaptions,
@@ -28,15 +26,6 @@ import {
 } from "./panel-machine"
 import "./voice.css"
 
-const toggle = motionTuning.toggle("voice.calls", {
-  label: en["experiment.voiceCalls"],
-  group: "Voice",
-  description: "Call button in the composer",
-  target: ".voice-call-action",
-  experiment: true,
-  value: false,
-})
-
 // Where the panel was dragged to, as an offset from its bottom-right home.
 const PanelState = Persistence.struct({
   x: Schema.Number,
@@ -44,21 +33,21 @@ const PanelState = Persistence.struct({
   expanded: Schema.Boolean,
 })
 
-export function VoiceComposer(props: ParentProps<{ session: SessionInfo | undefined }>) {
+export function VoiceComposer(
+  props: ParentProps<{ session: SessionInfo | undefined; selection: () => VoiceSelection | undefined }>,
+) {
   const voice = useVoice()
   const server = useServer()
   const language = useLanguage()
   const platform = usePlatform()
-  const [state, setState] = createStore({ enabled: toggle() })
-  onCleanup(motionTuning.subscribe(() => setState("enabled", toggle())))
 
   const enabled = () =>
-    platform.platform === "desktop" && import.meta.env.VITE_OPENCODE_CHANNEL !== "prod" && state.enabled
+    platform.platform === "desktop" && import.meta.env.VITE_OPENCODE_CHANNEL !== "prod"
 
   createEffect(() => {
     const session = props.session
 
-    if (session) voice.syncSession(server.key, session)
+    if (session) voice.syncSession(server.key, session, props.selection())
   })
 
   return (
@@ -66,13 +55,16 @@ export function VoiceComposer(props: ParentProps<{ session: SessionInfo | undefi
       {props.children}
       <Show when={enabled() && props.session && voice.view().canStart}>
         <div class="voice-call-action">
+          <Button size="small" variant="ghost" onClick={voice.openSetup}>
+            {language.t("voice.setup.open")}
+          </Button>
           <Button
             size="small"
             variant="ghost"
             onClick={() => {
               const session = props.session
 
-              if (session) voice.start(server.key, server.ctx, session)
+              if (session) voice.start(server.key, server.ctx, session, props.selection())
             }}
           >
             {language.t("voice.call")}
@@ -88,9 +80,144 @@ export function VoiceOverlay() {
   const voice = useVoice()
 
   return (
-    <Show when={voice.view().panelOpen}>
-      <VoicePanel />
-    </Show>
+    <>
+      <Show when={voice.view().panelOpen}>
+        <VoicePanel />
+      </Show>
+      <Show when={voice.setupOpen()}>
+        <VoiceSetupPanel />
+      </Show>
+    </>
+  )
+}
+
+function VoiceSetupPanel() {
+  const voice = useVoice()
+  const language = useLanguage()
+  const state = () => voice.kokoro.view()
+  const ready = () => state().status === "ready" || state().status === "speaking"
+  const moonshine = () => voice.moonshine.view()
+  const recognizerReady = () => moonshine().status === "ready"
+  const moonshineLoading = () => {
+    const current = moonshine()
+    return current.status === "loading" ? current : undefined
+  }
+  const kokoroLoading = () => {
+    const current = state()
+    return current.status === "loading" ? current : undefined
+  }
+
+  return (
+    <section class="voice-panel voice-setup" aria-labelledby="voice-setup-title">
+      <div class="voice-setup-heading">
+        <VoiceOrb state={state().status} />
+        <div>
+          <h2 id="voice-setup-title">{language.t("voice.setup.title")}</h2>
+          <p>{language.t("voice.setup.intro")}</p>
+        </div>
+        <IconButton
+          type="button"
+          size="small"
+          variant="ghost-muted"
+          icon={<Icon name="close" />}
+          aria-label={language.t("voice.setup.close")}
+          onClick={voice.closeSetup}
+        />
+      </div>
+      <p class="voice-setup-instructions">{language.t("voice.setup.instructions")}</p>
+      <p class="voice-cloud-note">{language.t("voice.setup.cloudNote")}</p>
+      <div class="voice-setup-models">
+        <section class="voice-model-card" aria-labelledby="voice-moonshine-title">
+          <div class="voice-model-heading">
+            <h3 id="voice-moonshine-title">{language.t("voice.setup.moonshine.title")}</h3>
+            <Show when={recognizerReady()}>
+              <span class="voice-model-ready">{language.t("voice.setup.moonshine.ready")}</span>
+            </Show>
+          </div>
+          <p>{language.t("voice.setup.moonshine.description")}</p>
+          <Show when={moonshineLoading()}>
+            {(loading) => (
+              <div class="voice-download-progress">
+                <progress
+                  max="1"
+                  value={loading().progress}
+                  aria-label={language.t("voice.setup.moonshine.progress")}
+                />
+                <span>
+                  {language.t("voice.setup.moonshine.loading")} {Math.round(loading().progress * 100)}%
+                </span>
+              </div>
+            )}
+          </Show>
+          <Show when={moonshine().status === "failed"}>
+            <p class="voice-status" role="alert">{language.t("voice.setup.moonshine.failed")}</p>
+          </Show>
+          <div class="voice-setup-actions">
+            <Show
+              when={moonshine().status !== "loading"}
+              fallback={
+                <Button size="small" variant="outline" onClick={voice.moonshine.cancel}>
+                  {language.t("voice.setup.cancel")}
+                </Button>
+              }
+            >
+              <Button size="small" variant="outline" disabled={recognizerReady()} onClick={voice.moonshine.load}>
+                {language.t(
+                  recognizerReady()
+                    ? "voice.setup.moonshine.ready"
+                    : moonshine().status === "failed"
+                      ? "voice.setup.retry"
+                      : "voice.setup.moonshine.download",
+                )}
+              </Button>
+            </Show>
+          </div>
+        </section>
+
+        <section class="voice-model-card" aria-labelledby="voice-kokoro-title">
+          <div class="voice-model-heading">
+            <h3 id="voice-kokoro-title">{language.t("voice.setup.kokoro.title")}</h3>
+          </div>
+          <p>{language.t("voice.setup.kokoro.description")}</p>
+          <Show when={kokoroLoading()}>
+            {(loading) => (
+              <div class="voice-download-progress">
+                <progress max="1" value={loading().progress} aria-label={language.t("voice.setup.progress")} />
+                <span>
+                  {language.t("voice.setup.downloading")} {Math.round(loading().progress * 100)}%
+                </span>
+              </div>
+            )}
+          </Show>
+          <Show when={state().status === "failed"}>
+            <p class="voice-status" role="alert">{language.t("voice.setup.failed")}</p>
+          </Show>
+          <div class="voice-setup-actions">
+            <Show
+              when={state().status !== "loading"}
+              fallback={
+                <Button size="small" variant="outline" onClick={voice.kokoro.cancel}>
+                  {language.t("voice.setup.cancel")}
+                </Button>
+              }
+            >
+              <Button size="small" variant="outline" disabled={ready()} onClick={voice.kokoro.load}>
+                {language.t(ready() ? "voice.setup.downloaded" : state().status === "failed" ? "voice.setup.retry" : "voice.setup.download")}
+              </Button>
+            </Show>
+            <Button
+              size="small"
+              variant={voice.localVoice() ? "contrast" : "ghost"}
+              disabled={!ready() && !voice.localVoice()}
+              aria-pressed={voice.localVoice()}
+              onClick={() => voice.useLocalVoice(!voice.localVoice())}
+            >
+              {language.t(voice.localVoice() ? "voice.setup.localOn" : "voice.setup.localOff")}
+            </Button>
+          </div>
+        </section>
+      </div>
+    </section>
   )
 }
 
@@ -98,6 +225,12 @@ function VoicePanel() {
   const voice = useVoice()
   const language = useLanguage()
   let panel!: HTMLElement
+  const orbState = () => {
+    if (voice.kokoro.view().status === "speaking") return "speaking"
+    if (voice.view().connecting) return "connecting"
+    if (voice.view().level > 0.05) return "active"
+    return "ready"
+  }
 
   const [position, setPosition, , ready] = persisted(Persist.global("voice.panel"), PanelState, {
     x: 0,
@@ -219,6 +352,7 @@ function VoicePanel() {
       }}
     >
       <div class="voice-controls">
+        <VoiceOrb state={orbState()} />
         <meter class="voice-level" min={0} max={1} value={voice.view().level} aria-label={language.t("voice.level")} />
         <span class="voice-title">{voice.view().title}</span>
         <Show when={voice.view().canRejoin}>
@@ -255,6 +389,12 @@ function VoicePanel() {
           {language.t("voice.connecting")}
         </p>
       </Show>
+      <Show when={voice.kokoro.view().status === "speaking"}>
+        <p class="voice-status" role="status">{language.t("voice.setup.speaking")}</p>
+      </Show>
+      <Show when={voice.kokoro.view().status === "failed"}>
+        <p class="voice-status" role="alert">{language.t("voice.setup.failed")}</p>
+      </Show>
       <Show when={voice.view().failure}>
         {(failure) => (
           <p class="voice-status" role="alert">
@@ -285,6 +425,15 @@ function VoicePanel() {
         </div>
       </Show>
     </section>
+  )
+}
+
+function VoiceOrb(props: { state: string }) {
+  return (
+    <span class="voice-orb" data-state={props.state} aria-hidden="true">
+      <span class="voice-orb-ring" />
+      <span class="voice-orb-core" />
+    </span>
   )
 }
 

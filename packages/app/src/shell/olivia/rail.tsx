@@ -20,7 +20,12 @@ type RailItem = {
  * queue toggle, and the exit reading. It never collapses, so the window always has a
  * fixed left edge and the queue beside it is free to close.
  */
-export function OliviaRail(props: { queueOpen: boolean; onToggleQueue: () => void }) {
+export function OliviaRail(props: {
+  queueOpen: boolean
+  onToggleQueue: () => void
+  inspectorOpen: boolean
+  onToggleInspector: () => void
+}) {
   const command = useCommand()
   const route = useCurrentRoute()
   const platform = usePlatform()
@@ -92,6 +97,18 @@ export function OliviaRail(props: { queueOpen: boolean; onToggleQueue: () => voi
         onClick={props.onToggleQueue}
       >
         <Icon name="sidebar" />
+      </button>
+
+      <button
+        type="button"
+        data-slot="olivia-rail-item"
+        data-active={props.inspectorOpen ? "" : undefined}
+        title={props.inspectorOpen ? "Hide inspector" : "Show inspector"}
+        aria-label={props.inspectorOpen ? "Hide inspector" : "Show inspector"}
+        aria-pressed={props.inspectorOpen}
+        onClick={props.onToggleInspector}
+      >
+        <Icon name="sliders" />
       </button>
 
       <div data-slot="olivia-rail-spacer" />

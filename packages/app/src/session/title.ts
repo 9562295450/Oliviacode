@@ -34,6 +34,6 @@ export function sessionPreview(text?: string) {
 /** The label a row shows: the session's name, else the work it holds, else the fallback. */
 export function sessionRowLabel(input: { title?: string; preview?: string } | undefined, fallback: string) {
   const title = input?.title
-  if (title && !pattern.test(title)) return title
+  if (title && title !== "Untitled session" && !pattern.test(title)) return title
   return input?.preview || fallback
 }

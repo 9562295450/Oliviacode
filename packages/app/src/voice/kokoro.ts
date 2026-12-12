@@ -1,0 +1,161 @@
+import { createMemo, onCleanup } from "solid-js"
+import { createStore } from "solid-js/store"
+import {
+  INITIAL_KOKORO_STATE,
+  kokoroAttempt,
+  transitionKokoro,
+  type KokoroEvent,
+  type KokoroState,
+} from "./kokoro-machine"
+
+type WorkerMessage =
+  | { type: "progress"; attempt: number; progress: number }
+  | { type: "loaded"; attempt: number }
+  | { type: "audio"; attempt: number; utterance: number; samples: Float32Array; sampleRate: number }
+  | { type: "failed"; attempt: number }
+
+export function createKokoroVoice() {
+  const [store, setStore] = createStore({ state: INITIAL_KOKORO_STATE as KokoroState, enabled: false })
+  const view = createMemo(() => ({ ...store.state, enabled: store.enabled }))
+  const outputEnabled = createMemo(
+    () => store.enabled && (store.state.status === "ready" || store.state.status === "speaking"),
+  )
+  let worker: Worker | undefined
+  let context: AudioContext | undefined
+  let utterance = 0
+  let inFlight = false
+  let queue: string[] = []
+  let sources: AudioBufferSourceNode[] = []
+  let scheduledUntil = 0
+  let pendingText = ""
+
+  const dispatch = (event: KokoroEvent) => setStore("state", transitionKokoro(store.state, event))
+
+  const idle = (attempt: number) => {
+    if (queue.length || inFlight || sources.length) return
+    dispatch({ type: "silent", attempt })
+  }
+
+  const next = (attempt: number) => {
+    if (inFlight || queue.length === 0 || !worker) return
+    const text = queue.shift()
+    if (!text) return
+    inFlight = true
+    worker.postMessage({ type: "speak", attempt, utterance, text })
+  }
+
+  const receive = (event: MessageEvent<WorkerMessage>) => {
+    const message = event.data
+    const state = store.state
+
+    if (message.type === "progress")
+      return dispatch({ type: "progress", attempt: message.attempt, progress: message.progress })
+    if (message.type === "loaded") return dispatch({ type: "loaded", attempt: message.attempt })
+    if (message.type === "failed") {
+      inFlight = false
+      queue = []
+      sources.forEach((source) => source.stop())
+      sources = []
+      return dispatch({ type: "failed", attempt: message.attempt })
+    }
+
+    inFlight = false
+    if (state.status !== "speaking" || state.attempt !== message.attempt || message.utterance !== utterance) {
+      next(kokoroAttempt(state))
+      return
+    }
+
+    context ??= new AudioContext()
+    void context.resume()
+    const buffer = context.createBuffer(1, message.samples.length, message.sampleRate)
+    const samples = new Float32Array(message.samples.length)
+    samples.set(message.samples)
+    buffer.copyToChannel(samples, 0)
+    const source = context.createBufferSource()
+    source.buffer = buffer
+    source.connect(context.destination)
+    const now = context.currentTime
+    const startsAt = Math.max(now + 0.015, scheduledUntil)
+    scheduledUntil = startsAt + buffer.duration
+    sources.push(source)
+    source.onended = () => {
+      sources = sources.filter((active) => active !== source)
+      idle(message.attempt)
+    }
+    source.start(startsAt)
+    next(message.attempt)
+  }
+
+  const startWorker = () => {
+    worker ??= new Worker(new URL("./kokoro.worker.ts", import.meta.url), { type: "module" })
+    worker.onmessage = receive
+    worker.onerror = () => dispatch({ type: "failed", attempt: kokoroAttempt(store.state) })
+    return worker
+  }
+
+  onCleanup(() => {
+    dispatch({ type: "disposed" })
+    worker?.terminate()
+    sources.forEach((source) => source.stop())
+    void context?.close().catch(() => undefined)
+  })
+
+  const interrupt = () => {
+    pendingText = ""
+    queue = []
+    utterance += 1
+    sources.forEach((source) => source.stop())
+    sources = []
+    scheduledUntil = 0
+    if (store.state.status === "speaking") dispatch({ type: "silent", attempt: store.state.attempt })
+  }
+
+  return {
+    view,
+    outputEnabled,
+    load() {
+      if (store.state.status === "loading" || store.state.status === "ready" || store.state.status === "speaking") return
+      const attempt = kokoroAttempt(store.state) + 1
+      dispatch({ type: "load", attempt })
+      context ??= new AudioContext()
+      void context.resume().catch(() => undefined)
+      startWorker().postMessage({ type: "load", attempt })
+    },
+    cancel() {
+      if (store.state.status !== "loading") return
+      worker?.terminate()
+      worker = undefined
+      dispatch({ type: "cancel", attempt: store.state.attempt })
+    },
+    setEnabled(enabled: boolean) {
+      if (store.state.status === "ready" || store.state.status === "speaking") setStore("enabled", enabled)
+      if (!enabled) interrupt()
+    },
+    push(delta: string) {
+      if (!store.enabled || store.state.status !== "ready" && store.state.status !== "speaking") return
+      pendingText += delta
+      const chunks = pendingText.split(/(?<=[.!?])\s+/)
+      pendingText = chunks.pop() ?? ""
+      queue = queue.concat(chunks.map((text) => text.trim()).filter(Boolean))
+      if (queue.length) {
+        dispatch({ type: "speak", attempt: store.state.attempt })
+        next(store.state.attempt)
+      }
+    },
+    flush() {
+      if (
+        !store.enabled ||
+        !pendingText.trim() ||
+        (store.state.status !== "ready" && store.state.status !== "speaking")
+      )
+        return
+      queue = queue.concat(pendingText.trim())
+      pendingText = ""
+      dispatch({ type: "speak", attempt: store.state.attempt })
+      next(store.state.attempt)
+    },
+    interrupt() {
+      interrupt()
+    },
+  }
+}

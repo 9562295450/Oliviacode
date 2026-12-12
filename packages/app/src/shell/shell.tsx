@@ -41,7 +41,7 @@ export default function Layout(props: ParentProps) {
   const narrow = createMediaQuery("(max-width: 1180px)")
 
   const [queueOpen, setQueueOpen] = createSignal(true)
-  const [inspectorOpen, setInspectorOpen] = createSignal(true)
+  const [inspectorOpen, setInspectorOpen] = createSignal(false)
 
   const bottomTitlebar = () => mobile() && preferences.general.mobileTitlebarPosition() === "bottom"
 
@@ -132,7 +132,12 @@ export default function Layout(props: ParentProps) {
     >
       <Titlebar minimal />
       <div class="flex flex-1 min-h-0 min-w-0 flex-row">
-        <OliviaRail queueOpen={queueOpen()} onToggleQueue={toggleSidebar} />
+        <OliviaRail
+          queueOpen={queueOpen()}
+          onToggleQueue={toggleSidebar}
+          inspectorOpen={inspectorOpen()}
+          onToggleInspector={toggleInspector}
+        />
         <Show when={queueOpen() && !mobile()}>
           <OliviaSidebar />
         </Show>

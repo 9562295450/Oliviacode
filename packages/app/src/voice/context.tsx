@@ -1,13 +1,19 @@
 import { createSimpleContext } from "@opencode/ui/context"
 import { useLocation, useNavigate } from "@solidjs/router"
-import { createMemo, createSignal, onCleanup, untrack } from "solid-js"
+import { createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js"
+import { Schema } from "effect"
 import type { SessionInfo } from "@opencode/client/promise"
 import { usePlatform } from "@/runtime/platform/platform"
 import type { ServerCtx } from "@/runtime/server/runtime"
 import type { ServerConnection } from "@/runtime/server/registry"
 import { sessionHref } from "@/shell/routes/session"
 import { findSessionTab, useTabs } from "@/shell/tabs/tabs"
+import { Persist, persisted } from "@/runtime/persistence/storage"
+import { Persistence } from "@/runtime/persistence/schema"
 import type { createVoiceCall } from "./call"
+import type { VoiceSelection } from "./tools"
+import { createKokoroVoice } from "./kokoro"
+import { createMoonshineVoice } from "./moonshine"
 import {
   createVoiceCallState,
   isConnecting,
@@ -17,6 +23,8 @@ import {
   type VoiceCallEvent,
 } from "./call-machine"
 
+const LocalVoicePreference = Persistence.struct({ enabled: Schema.Boolean })
+
 export const { provider: VoiceProvider, use: useVoice } = createSimpleContext({
   name: "Voice",
   init: () => {
@@ -24,14 +32,22 @@ export const { provider: VoiceProvider, use: useVoice } = createSimpleContext({
     const navigate = useNavigate()
     const location = useLocation()
     const tabs = useTabs()
-
+    const kokoro = createKokoroVoice()
+    const moonshine = createMoonshineVoice()
+    const [localVoice, setLocalVoice] = persisted(Persist.global("voice.kokoro"), LocalVoicePreference, { enabled: false })
+    const [setupOpen, setSetupOpen] = createSignal(false)
     const [call, setCall] = createSignal(createVoiceCallState<ServerCtx>())
     const view = createMemo(() => voiceCallView(call()))
 
-    // The call's transports and tools, loaded on its first connect and kept across Rejoin.
+    // The call's microphone, recognizer and session tools, loaded on its first connect and kept across Rejoin.
     let session: ReturnType<typeof createVoiceCall> | undefined
-    // The latest transport close; the next join waits for it so the active-call IPC is released in order.
+    let selected: { sessionID: string; value: VoiceSelection | undefined } | undefined
+    // The latest call teardown; the next join waits for the active-call IPC to release in order.
     let closing: Promise<unknown> = Promise.resolve()
+
+    createEffect(() => {
+      if (kokoro.view().status === "ready") kokoro.setEnabled(localVoice.enabled)
+    })
 
     // Resolves once the router shows href; voice must not report a move that didn't happen.
     const routed = (href: string, signal: AbortSignal) =>
@@ -104,8 +120,11 @@ export const { provider: VoiceProvider, use: useVoice } = createSimpleContext({
               tabs.store.flatMap((tab) =>
                 tab.type === "session" && tab.server === effect.server ? [tab.sessionId] : [],
               ),
+            selection: (sessionID) => (selected?.sessionID === sessionID ? selected.value : undefined),
             call: () => untrack(call),
             dispatch,
+            kokoro,
+            moonshine,
           })
 
           return session.connect(effect.attempt, effect.viewing, effect.muted)
@@ -137,14 +156,37 @@ export const { provider: VoiceProvider, use: useVoice } = createSimpleContext({
 
     return {
       view,
+      kokoro,
+      moonshine,
+      setupOpen,
+      localVoice: () => localVoice.enabled,
+      openSetup: () => setSetupOpen(true),
+      closeSetup: () => setSetupOpen(false),
+      useLocalVoice(enabled: boolean) {
+        setLocalVoice("enabled", enabled)
+        kokoro.setEnabled(enabled)
+      },
       end,
       mute: () => dispatch({ type: "mute.toggled" }),
       rejoin: () => dispatch({ type: "rejoin" }),
       /** Tells the call which session is on screen; ignored unless a call on that server is open. */
-      syncSession(server: ServerConnection.Key, session: SessionInfo) {
+      syncSession(server: ServerConnection.Key, session: SessionInfo, selection?: VoiceSelection) {
+        const active = untrack(call)
+        if (
+          active.status !== "idle" &&
+          active.status !== "ending" &&
+          active.server === server
+        )
+          selected = { sessionID: session.id, value: selection }
         dispatch({ type: "session.viewed", server, session: { id: session.id, title: session.title } })
       },
-      start(server: ServerConnection.Key, ctx: ServerCtx, session: SessionInfo) {
+      start(server: ServerConnection.Key, ctx: ServerCtx, session: SessionInfo, selection?: VoiceSelection) {
+        if (!moonshine.ready() || (localVoice.enabled && !kokoro.outputEnabled())) {
+          setSetupOpen(true)
+          return
+        }
+        setSetupOpen(false)
+        selected = { sessionID: session.id, value: selection }
         dispatch({ type: "start", server, ctx, session: { id: session.id, title: session.title } })
       },
     }
