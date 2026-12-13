@@ -111,6 +111,22 @@ export function wireRendererHeaders(win: BrowserWindow) {
       callback({ requestHeaders: details.requestHeaders })
     },
   )
+  // Edge cloud TTS (voice replies): the speech endpoint only accepts the Edge
+  // client's own origin and user agent. A renderer WebSocket cannot set either,
+  // so they are stamped here for that host alone — the same stamp the public
+  // Edge TTS clients send.
+  session.webRequest.onBeforeSendHeaders(
+    { urls: ["wss://speech.platform.bing.com/*", "https://speech.platform.bing.com/*"] },
+    (details, callback) => {
+      upsertHeader(details.requestHeaders, "Origin", "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold")
+      upsertHeader(
+        details.requestHeaders,
+        "User-Agent",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0",
+      )
+      callback({ requestHeaders: details.requestHeaders })
+    },
+  )
   session.webRequest.onHeadersReceived((details, callback) => {
     const responseHeaders = details.responseHeaders ?? {}
     addRendererHeaders(responseHeaders, { document: isRendererUrl(details.url, true) })

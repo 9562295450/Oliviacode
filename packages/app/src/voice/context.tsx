@@ -13,6 +13,7 @@ import { Persistence } from "@/runtime/persistence/schema"
 import type { createVoiceCall } from "./call"
 import type { VoiceSelection } from "./tools"
 import { createKokoroVoice } from "./kokoro"
+import { createEdgeVoice, type ReplyVoiceMode } from "./edge-tts"
 import { createMoonshineVoice } from "./moonshine"
 import {
   createVoiceCallState,
@@ -25,6 +26,8 @@ import {
 
 const LocalVoicePreference = Persistence.struct({ enabled: Schema.Boolean })
 
+const VoiceReplyPreference = Persistence.struct({ mode: Schema.Literals(["kokoro", "edge", "silent"]) })
+
 export const { provider: VoiceProvider, use: useVoice } = createSimpleContext({
   name: "Voice",
   init: () => {
@@ -33,8 +36,14 @@ export const { provider: VoiceProvider, use: useVoice } = createSimpleContext({
     const location = useLocation()
     const tabs = useTabs()
     const kokoro = createKokoroVoice()
+    const edge = createEdgeVoice()
     const moonshine = createMoonshineVoice()
     const [localVoice, setLocalVoice] = persisted(Persist.global("voice.kokoro"), LocalVoicePreference, { enabled: false })
+    // Reply voice: local Kokoro, streamed Edge, or silent captions. Seeded from the
+    // older boolean preference so existing users keep the voice they had.
+    const [replyMode, setReplyMode] = persisted(Persist.global("voice.reply"), VoiceReplyPreference, {
+      mode: localVoice.enabled ? "kokoro" : "silent",
+    })
     const [setupOpen, setSetupOpen] = createSignal(false)
     const [call, setCall] = createSignal(createVoiceCallState<ServerCtx>())
     const view = createMemo(() => voiceCallView(call()))
@@ -46,8 +55,15 @@ export const { provider: VoiceProvider, use: useVoice } = createSimpleContext({
     let closing: Promise<unknown> = Promise.resolve()
 
     createEffect(() => {
-      if (kokoro.view().status === "ready") kokoro.setEnabled(localVoice.enabled)
+      if (kokoro.view().status === "ready") kokoro.setEnabled(replyMode.mode === "kokoro")
     })
+
+    const useReplyMode = (mode: ReplyVoiceMode) => {
+      setReplyMode("mode", mode)
+      setLocalVoice("enabled", mode === "kokoro")
+      kokoro.setEnabled(mode === "kokoro")
+      if (mode !== "edge") edge.interrupt()
+    }
 
     // Resolves once the router shows href; voice must not report a move that didn't happen.
     const routed = (href: string, signal: AbortSignal) =>
@@ -124,6 +140,8 @@ export const { provider: VoiceProvider, use: useVoice } = createSimpleContext({
             call: () => untrack(call),
             dispatch,
             kokoro,
+            edge,
+            replyMode: () => replyMode.mode,
             moonshine,
           })
 
@@ -157,14 +175,16 @@ export const { provider: VoiceProvider, use: useVoice } = createSimpleContext({
     return {
       view,
       kokoro,
+      edge,
       moonshine,
       setupOpen,
-      localVoice: () => localVoice.enabled,
+      replyMode: () => replyMode.mode,
+      useReplyMode,
+      localVoice: () => replyMode.mode === "kokoro",
       openSetup: () => setSetupOpen(true),
       closeSetup: () => setSetupOpen(false),
       useLocalVoice(enabled: boolean) {
-        setLocalVoice("enabled", enabled)
-        kokoro.setEnabled(enabled)
+        useReplyMode(enabled ? "kokoro" : "silent")
       },
       end,
       mute: () => dispatch({ type: "mute.toggled" }),
@@ -181,7 +201,7 @@ export const { provider: VoiceProvider, use: useVoice } = createSimpleContext({
         dispatch({ type: "session.viewed", server, session: { id: session.id, title: session.title } })
       },
       start(server: ServerConnection.Key, ctx: ServerCtx, session: SessionInfo, selection?: VoiceSelection) {
-        if (!moonshine.ready() || (localVoice.enabled && !kokoro.outputEnabled())) {
+        if (!moonshine.ready() || (replyMode.mode === "kokoro" && !kokoro.outputEnabled())) {
           setSetupOpen(true)
           return
         }

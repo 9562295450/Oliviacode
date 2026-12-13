@@ -238,6 +238,32 @@ function VoiceSetupPanel() {
             </Button>
           </div>
         </section>
+
+        <section class="voice-model-card" aria-labelledby="voice-edge-title">
+          <div class="voice-model-heading">
+            <h3 id="voice-edge-title">{language.t("voice.setup.edge.title")}</h3>
+            <Show when={voice.replyMode() === "edge"}>
+              <span class="voice-model-ready">{language.t("voice.setup.edgeOn")}</span>
+            </Show>
+          </div>
+          <p>{language.t("voice.setup.edge.description")}</p>
+          <p class="voice-cloud-note">{language.t("voice.setup.edge.disclaimer")}</p>
+          <Show when={voice.edge.view().status === "failed"}>
+            <p class="voice-status" role="alert">
+              {language.t("voice.setup.edgeFailed")}
+            </p>
+          </Show>
+          <div class="voice-setup-actions">
+            <Button
+              size="small"
+              variant={voice.replyMode() === "edge" ? "contrast" : "ghost"}
+              aria-pressed={voice.replyMode() === "edge"}
+              onClick={() => voice.useReplyMode(voice.replyMode() === "edge" ? "silent" : "edge")}
+            >
+              {language.t(voice.replyMode() === "edge" ? "voice.setup.edgeOn" : "voice.setup.edgeOff")}
+            </Button>
+          </div>
+        </section>
       </div>
     </section>
   )
@@ -248,7 +274,7 @@ function VoicePanel() {
   const language = useLanguage()
   let panel!: HTMLElement
   const orbState = () => {
-    if (voice.kokoro.view().status === "speaking") return "speaking"
+    if (voice.kokoro.view().status === "speaking" || voice.edge.speaking()) return "speaking"
     if (voice.view().connecting) return "connecting"
     if (voice.view().level > 0.05) return "active"
     return "ready"

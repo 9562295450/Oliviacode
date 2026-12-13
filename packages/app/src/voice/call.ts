@@ -14,6 +14,7 @@ import {
 import { createVoiceReplyState, transitionVoiceReply, type VoiceReplyEffect, type VoiceReplyEvent } from "./reply-machine"
 import { INITIAL_VOICE_GATE_STATE, transitionVoiceGate, voiceGateDelay } from "./gate-machine"
 import type { createKokoroVoice } from "./kokoro"
+import type { createEdgeVoice, ReplyVoiceMode } from "./edge-tts"
 import type { createMoonshineVoice, MoonshineStream } from "./moonshine"
 
 type ActiveCall = {
@@ -44,6 +45,8 @@ export function createVoiceCall(input: {
   call: () => VoiceCallState<ServerCtx>
   dispatch: (event: VoiceCallEvent<ServerCtx>) => void
   kokoro: ReturnType<typeof createKokoroVoice>
+  edge: ReturnType<typeof createEdgeVoice>
+  replyMode: () => ReplyVoiceMode
   moonshine: ReturnType<typeof createMoonshineVoice>
 }) {
   const tools = new VoiceTools(input.ctx, { open: input.open, tabs: input.tabs, selection: input.selection })
@@ -99,6 +102,7 @@ export function createVoiceCall(input: {
       if (lineTexts.get(line.id) === text) return
       lineTexts.set(line.id, text)
       input.kokoro.interrupt()
+      input.edge.interrupt()
       gates = transitionVoiceGate(gates, { type: "heard", speaker: "user", now: Date.now() })
       input.dispatch({ type: "caption.updated", attempt, utterance: number, speaker: "user", text })
     }
@@ -146,7 +150,7 @@ export function createVoiceCall(input: {
       const level = Math.sqrt(energy / samples.length)
       const now = Date.now()
       const user = !isMuted(input.call()) && level > 0.015
-      const assistant = input.kokoro.view().status === "speaking"
+      const assistant = input.kokoro.view().status === "speaking" || input.edge.speaking()
       gates = transitionVoiceGate(gates, { type: "speech", user, assistant, now })
       input.dispatch({ type: "level.updated", attempt, mic: user ? level : 0, speaker: assistant ? 0.02 : 0 })
       active.recognizer?.addAudio(samples, event.inputBuffer.sampleRate)
@@ -219,8 +223,14 @@ export function createVoiceCall(input: {
     input.dispatch({ type: "caption.updated", attempt: connection.attempt, utterance, speaker: "assistant", text: reply.text })
     const spoken = reply.text.replace(/```[\s\S]*?```/g, "").split(/\n\s*\n/)[0]?.trim().slice(0, 800)
     if (spoken) {
-      input.kokoro.push(spoken)
-      input.kokoro.flush()
+      const mode = input.replyMode()
+      if (mode === "kokoro") {
+        input.kokoro.push(spoken)
+        input.kokoro.flush()
+      } else if (mode === "edge") {
+        input.edge.push(spoken)
+        input.edge.flush()
+      }
     }
     tools.replies.heard(reply.sessionID, [reply.messageID])
     gates = transitionVoiceGate(gates, { type: "announced", now: Date.now() })
@@ -233,6 +243,7 @@ export function createVoiceCall(input: {
     replyAbort?.abort()
     clearTimeout(replyTimer)
     input.kokoro.interrupt()
+    input.edge.interrupt()
     dispatchReply({ type: "call.disconnected" })
     if (!active) return Promise.resolve()
 
