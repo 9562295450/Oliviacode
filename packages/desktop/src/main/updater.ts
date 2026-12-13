@@ -61,6 +61,32 @@ function releaseNotes(info: UpdateInfo) {
   return trimmed ? trimmed.slice(0, 4_000) : undefined
 }
 
+/**
+ * Whether the feed's version is actually newer than this build.
+ *
+ * electron-updater was observed running with `allowDowngrade: true` despite the
+ * assignment in `startUpdater` — a 2.2.21 build cheerfully "updated" itself back
+ * to the feed's 2.2.20. Never trust the flag alone: compare here and refuse
+ * anything that is not strictly newer, prerelease suffixes included.
+ */
+function isNewerVersion(candidate: string): boolean {
+  const parts = (value: string) =>
+    value
+      .split(/[-+]/)[0]
+      .split(".")
+      .map((part) => Number.parseInt(part, 10) || 0)
+  const next = parts(candidate)
+  const current = parts(app.getVersion())
+
+  for (let index = 0; index < Math.max(next.length, current.length); index++) {
+    const a = next[index] ?? 0
+    const b = current[index] ?? 0
+    if (a !== b) return a > b
+  }
+
+  return false
+}
+
 function available(info: UpdateInfo): UpdateStatus {
   const notes = releaseNotes(info)
   // `optionalKey` rejects an explicit undefined, so the key is omitted instead of set to undefined.
@@ -92,7 +118,13 @@ export function startUpdater() {
   autoUpdater.allowDowngrade = false
 
   autoUpdater.on("checking-for-update", () => publish({ state: "checking" }))
-  autoUpdater.on("update-available", (info) => publish(available(info)))
+  autoUpdater.on("update-available", (info) => {
+    if (!isNewerVersion(info.version)) {
+      publish({ state: "up-to-date", checkedAt: Date.now() })
+      return
+    }
+    publish(available(info))
+  })
   autoUpdater.on("update-not-available", () => publish({ state: "up-to-date", checkedAt: Date.now() }))
   autoUpdater.on("download-progress", (progress: ProgressInfo) => {
     const version = status.version
@@ -120,6 +152,11 @@ export async function checkForUpdates(): Promise<UpdateStatus> {
   if (status.state === "downloading") return status
 
   publish({ state: "checking" })
+
+  // Re-asserted at call time: the configured log once showed allowDowngrade true
+  // on a build that set it false at startup, and a downgrade offer is an install
+  // loop, never an update.
+  autoUpdater.allowDowngrade = false
 
   try {
     await autoUpdater.checkForUpdates()
