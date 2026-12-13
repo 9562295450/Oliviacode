@@ -31,7 +31,18 @@ await rm("dist", { recursive: true, force: true })
 
 // The installer pass takes an already packed app as its input, so it must not delete the
 // directory that input lives in. Only a fresh pack clears the output tree.
-if (!app) await rm(out, { recursive: true, force: true })
+if (!app) {
+  try {
+    await rm(out, { recursive: true, force: true })
+  } catch (error) {
+    // A handle on the output directory itself (an indexer or scanner racing the wipe)
+    // must not fail a pack whose contents are already gone: an emptied directory is
+    // reused as-is, anything still inside it is a real failure.
+    const code = (error as NodeJS.ErrnoException).code
+    if (code !== "EBUSY" && code !== "EPERM") throw error
+    if ((await readdir(out).catch(() => ["?"])).length > 0) throw error
+  }
+}
 
 await mkdir(out, { recursive: true })
 
