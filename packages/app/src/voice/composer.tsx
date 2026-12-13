@@ -41,8 +41,9 @@ export function VoiceComposer(
   const language = useLanguage()
   const platform = usePlatform()
 
-  const enabled = () =>
-    platform.platform === "desktop" && import.meta.env.VITE_OPENCODE_CHANNEL !== "prod"
+  // Voice ships in every channel: the models are an optional download from the setup
+  // panel, so a prod build without them still offers the call and its setup.
+  const enabled = () => platform.platform === "desktop"
 
   createEffect(() => {
     const session = props.session
@@ -74,8 +75,7 @@ export function VoiceMicButton(props: { session: SessionInfo | undefined; select
   const language = useLanguage()
   const platform = usePlatform()
 
-  const enabled = () =>
-    platform.platform === "desktop" && import.meta.env.VITE_OPENCODE_CHANNEL !== "prod"
+  const enabled = () => platform.platform === "desktop"
 
   return (
     <Show when={enabled() && props.session && voice.view().canStart}>

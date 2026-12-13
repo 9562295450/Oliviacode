@@ -1,11 +1,13 @@
-import { For, Show, createMemo, createSignal } from "solid-js"
+import { For, Show, createEffect, createMemo, createSignal } from "solid-js"
 import { createMediaQuery } from "@solid-primitives/media"
 import { Icon } from "@opencode/ui/icon"
 import { useLanguage } from "@/runtime/i18n/language"
 import { useCommand } from "@/shell/commands/command"
 import { useCurrentRoute } from "@/shell/state/layout"
 import { tabKey, useTabs, type Tab } from "@/shell/tabs/tabs"
-import { sessionRowLabel } from "@/session/title"
+import { ServerConnection } from "@/runtime/server/registry"
+import { useGlobal, useServerCtx } from "@/runtime/server/runtime"
+import { sessionPreview, sessionRowLabel } from "@/session/title"
 import { OwlMark } from "./owl"
 import "./olivia.css"
 import "./owl-tokens.css"
@@ -18,6 +20,41 @@ import "./owl-tokens.css"
  * one the eye wants at the top. Sessions come from the tab store, so a row opens exactly
  * what the tab strip opens.
  */
+
+/**
+ * Keeps the persisted row cache honest for one queue row.
+ *
+ * The titlebar tab strip is the usual writer of `tabs.info` (title, directory, preview),
+ * but the Olivia shell mounts it minimal — no strip — so without this the queue would
+ * read the cache as it stood at restore time and every row would keep its placeholder
+ * label after the engine named the session. Same sync the strip entry runs, scoped to
+ * the row that needs it.
+ */
+function OliviaQueueRowSync(props: { tab: Tab }) {
+  const tabs = useTabs()
+  const global = useGlobal()
+  const serverCtx = useServerCtx(() => {
+    if (props.tab.type !== "session") return
+    return global.servers.list().find((item) => ServerConnection.key(item) === props.tab.server)
+  })
+
+  createEffect(() => {
+    const ctx = serverCtx()
+    const tab = props.tab
+    if (!ctx || tab.type !== "session") return
+    const value = ctx.data.session.get(tab.sessionId)
+    if (!value) return
+    const messages = ctx.data.session.message.list(value.id)
+    tabs.rememberSessionInfo(
+      tab,
+      value,
+      messages?.some((message) => message.type === "user") ?? false,
+      sessionPreview(messages?.find((message) => message.type === "user")?.text),
+    )
+  })
+
+  return null
+}
 export function OliviaSidebar() {
   // The build channel, not a fixed word: a release build carries no channel badge at all.
   const channel = import.meta.env.VITE_OPENCODE_CHANNEL ?? "dev"
@@ -125,6 +162,7 @@ export function OliviaSidebar() {
                 data-owl-talon={active(tab) ? "" : undefined}
                 style={{ "--olivia-row-index": index() }}
               >
+                <OliviaQueueRowSync tab={tab} />
                 <button
                   type="button"
                   data-slot="olivia-row-open"
