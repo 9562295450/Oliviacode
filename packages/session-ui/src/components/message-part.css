@@ -811,9 +811,10 @@
   direction: ltr;
   unicode-bidi: isolate;
   width: 100%;
-  border: 0.5px solid var(--v2-border-border-base);
-  border-radius: 6px;
-  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--owl-violet) 16%, var(--v2-border-border-base));
+  border-radius: 12px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--owl-violet) 5%, transparent), transparent 42%);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 16%);
   position: relative;
   overflow: hidden;
 
@@ -926,6 +927,12 @@
     [data-slot="bash-command"] {
       --bash-section-background: var(--v2-background-bg-base);
       color: var(--v2-text-text-base);
+
+      [data-slot="bash-pre"] code::before {
+        content: "$  ";
+        color: var(--owl-violet);
+        font-weight: 700;
+      }
     }
   }
 }

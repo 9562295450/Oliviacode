@@ -190,7 +190,9 @@
     position: sticky;
     top: var(--sticky-accordion-top, 0px);
     z-index: 20;
-    background-color: var(--v2-background-bg-base);
+    background-color: color-mix(in srgb, var(--v2-background-bg-base) 82%, transparent);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid color-mix(in srgb, var(--owl-violet) 14%, transparent);
     height: 44px;
   }
 

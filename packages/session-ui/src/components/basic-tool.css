@@ -20,6 +20,36 @@
     align-items: center;
     align-self: stretch;
     gap: 8px;
+
+    /* Claude-style bullet lead: one dot per tool call, pulsing while it runs. */
+    &::before {
+      content: "●";
+      flex: 0 0 auto;
+      font-size: 8px;
+      line-height: 1;
+      color: var(--owl-violet);
+      text-shadow: 0 0 8px color-mix(in srgb, var(--owl-violet) 70%, transparent);
+    }
+
+    &:has([data-component="spinner"])::before {
+      animation: owl-tool-pulse 1.2s ease-in-out infinite;
+    }
+
+    :root[data-motion="reduce"] &::before {
+      animation: none;
+    }
+  }
+
+  @keyframes owl-tool-pulse {
+    0%,
+    100% {
+      opacity: 0.45;
+      transform: scale(0.85);
+    }
+    50% {
+      opacity: 1;
+      transform: scale(1.15);
+    }
   }
 
   [data-slot="basic-tool-tool-indicator"] {
@@ -88,10 +118,15 @@
     font-family: var(--font-family-sans);
     font-size: 13px;
     font-style: normal;
-    font-weight: var(--font-weight-medium);
+    font-weight: 650;
     line-height: var(--line-height-compact);
     letter-spacing: var(--letter-spacing-normal);
     color: var(--v2-text-text-base);
+    transition: color 150ms ease;
+
+    .tool-trigger:hover & {
+      color: var(--v2-text-text-accent);
+    }
 
     &.capitalize {
       text-transform: capitalize;
@@ -351,7 +386,10 @@
 
 [data-component="collapsible"].tool-collapsible:not([data-rail="false"]) {
   > [data-slot="collapsible-content"] {
-    padding-inline-start: 12px;
+    /* The connector rail: results hang off the tool line like Claude's ⎿ summaries. */
+    margin-inline-start: 5px;
+    padding-inline-start: 14px;
+    border-inline-start: 1px solid color-mix(in srgb, var(--owl-violet) 20%, transparent);
   }
 }
 
