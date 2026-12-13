@@ -16,6 +16,7 @@ import { INITIAL_VOICE_GATE_STATE, transitionVoiceGate, voiceGateDelay } from ".
 import type { createKokoroVoice } from "./kokoro"
 import type { createEdgeVoice, ReplyVoiceMode } from "./edge-tts"
 import type { createMoonshineVoice, MoonshineStream } from "./moonshine"
+import { nextSegment, speakableStreaming } from "./streamed-speech"
 
 type ActiveCall = {
   attempt: number
@@ -70,6 +71,54 @@ export function createVoiceCall(input: {
     if (event.data.status.type === "idle") dirty(event.data.sessionID)
   })
 
+  // Speak completed sentences while the reply is still generating, so synthesis
+  // overlaps generation instead of starting when it ends. `sent` is the exact
+  // speakable prefix already handed to the voice; the final announce speaks
+  // only what remains after it.
+  const streamed = new Map<string, { parts: Map<string, string>; sent: string }>()
+
+  const pushStreamed = (messageID: string) => {
+    if (!connection) return
+    const mode = input.replyMode()
+    if (mode === "silent" || gates.user.status === "speaking") return
+    const entry = streamed.get(messageID)
+    if (!entry) return
+    const speakable = speakableStreaming([...entry.parts.values()].join("\n"))
+    if (!speakable.startsWith(entry.sent)) return
+    let cursor = entry.sent.length
+    for (;;) {
+      const segment = nextSegment(speakable.slice(cursor))
+      if (!segment) break
+      cursor += segment.length
+      entry.sent = speakable.slice(0, cursor)
+      if (mode === "kokoro") input.kokoro.push(segment.text)
+      else input.edge.push(segment.text)
+    }
+  }
+
+  const streamedEntry = (messageID: string) => {
+    let entry = streamed.get(messageID)
+    if (!entry) {
+      entry = { parts: new Map(), sent: "" }
+      streamed.set(messageID, entry)
+    }
+    return entry
+  }
+
+  const unlistenParts = input.ctx.sdk.event.on("session.text.delta", (event) => {
+    if (!tools.replies.sessions.includes(event.data.sessionID)) return
+    const entry = streamedEntry(event.data.assistantMessageID)
+    const key = String(event.data.ordinal)
+    entry.parts.set(key, (entry.parts.get(key) ?? "") + event.data.delta)
+    pushStreamed(event.data.assistantMessageID)
+  })
+
+  const unlistenTextEnded = input.ctx.sdk.event.on("session.text.ended", (event) => {
+    if (!tools.replies.sessions.includes(event.data.sessionID)) return
+    streamedEntry(event.data.assistantMessageID).parts.set(String(event.data.ordinal), event.data.text)
+    pushStreamed(event.data.assistantMessageID)
+  })
+
   async function join(attempt: number, _viewing: VoiceViewedSession, muted: boolean) {
     if (!isConnecting(input.call(), attempt) || !input.moonshine.ready()) throw new VoiceCallFailure("connection")
 
@@ -111,6 +160,9 @@ export function createVoiceCall(input: {
       lineTexts.set(line.id, text)
       input.kokoro.interrupt()
       input.edge.interrupt()
+      // Barge-in cut the streamed speech short; forget the sent prefixes so the
+      // held announcement re-speaks the full reply rather than a remainder.
+      streamed.clear()
       gates = transitionVoiceGate(gates, { type: "heard", speaker: "user", now: Date.now() })
       input.dispatch({ type: "caption.updated", attempt, utterance: number, speaker: "user", text })
     }
@@ -186,12 +238,12 @@ export function createVoiceCall(input: {
       void (async () => {
         let found: ReturnType<typeof tools.replies.reconcile> | undefined
 
-        for (let tries = 0; tries < 24 && !abort.signal.aborted; tries++) {
+        for (let tries = 0; tries < 120 && !abort.signal.aborted; tries++) {
           const messages = await tools.history(effect.sessionID, abort.signal).catch(() => undefined)
           if (!messages) break
           found = tools.replies.reconcile(effect.sessionID, messages)
           if (found.length > 0) break
-          await new Promise((resolve) => setTimeout(resolve, 1_500))
+          await new Promise((resolve) => setTimeout(resolve, 250))
         }
 
         if (abort.signal.aborted) return
@@ -250,15 +302,28 @@ export function createVoiceCall(input: {
       .replace(/[*_`#>|]/g, "")
       .trim()
       .slice(0, 6000)
-    if (spoken) {
+    // Everything already spoken while the reply streamed is not spoken again:
+    // push only the unsent remainder (or nothing, when the streamed text and
+    // the final text drifted apart after most of it already played).
+    let remainder = spoken
+    const entry = streamed.get(reply.messageID)
+    if (entry?.sent) {
+      if (spoken.startsWith(entry.sent)) remainder = spoken.slice(entry.sent.length).trim()
+      else if (entry.sent.length >= spoken.length * 0.5) remainder = ""
+      streamed.delete(reply.messageID)
+    }
+    if (remainder) {
       const mode = input.replyMode()
       if (mode === "kokoro") {
-        input.kokoro.push(spoken)
+        input.kokoro.push(remainder)
         input.kokoro.flush()
       } else if (mode === "edge") {
-        input.edge.push(spoken)
+        input.edge.push(remainder)
         input.edge.flush()
       }
+    } else if (entry?.sent && input.replyMode() === "kokoro") {
+      // A streamed clause may sit in the Kokoro buffer without its terminator.
+      input.kokoro.flush()
     }
     tools.replies.heard(reply.sessionID, [reply.messageID])
     gates = transitionVoiceGate(gates, { type: "announced", now: Date.now() })
@@ -268,6 +333,7 @@ export function createVoiceCall(input: {
   function release() {
     const active = connection
     connection = undefined
+    streamed.clear()
     replyAbort?.abort()
     clearTimeout(replyTimer)
     input.kokoro.interrupt()
@@ -313,6 +379,8 @@ export function createVoiceCall(input: {
     dispose() {
       unlisten()
       unlistenStatus()
+      unlistenParts()
+      unlistenTextEnded()
       const released = release()
       dispatchReply({ type: "disposed" })
       return released
