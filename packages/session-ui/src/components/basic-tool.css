@@ -33,6 +33,8 @@
     [data-component="spinner"] {
       width: 16px;
       height: 16px;
+      color: var(--owl-violet);
+      filter: drop-shadow(0 0 5px color-mix(in srgb, var(--owl-violet) 60%, transparent));
     }
   }
 

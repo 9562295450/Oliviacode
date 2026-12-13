@@ -60,10 +60,27 @@
     font-weight: var(--font-weight-medium);
     line-height: 20px;
     min-height: 20px;
+    animation: owl-thinking-breathe 2.4s ease-in-out infinite;
 
     [data-component="spinner"] {
       width: 16px;
       height: 16px;
+      color: var(--owl-violet);
+      filter: drop-shadow(0 0 6px color-mix(in srgb, var(--owl-violet) 65%, transparent));
+    }
+
+    :root[data-motion="reduce"] & {
+      animation: none;
+    }
+  }
+
+  @keyframes owl-thinking-breathe {
+    0%,
+    100% {
+      opacity: 0.72;
+    }
+    50% {
+      opacity: 1;
     }
   }
 
@@ -72,6 +89,31 @@
     min-width: 0;
     color: var(--v2-text-text-faint);
     font-weight: var(--font-weight-regular);
+
+    &::after {
+      content: "";
+      animation: owl-thinking-dots 1.4s steps(1) infinite;
+    }
+
+    :root[data-motion="reduce"] &::after {
+      animation: none;
+      content: "…";
+    }
+  }
+
+  @keyframes owl-thinking-dots {
+    0% {
+      content: "";
+    }
+    25% {
+      content: ".";
+    }
+    50% {
+      content: "..";
+    }
+    75% {
+      content: "...";
+    }
   }
 
   .error-card {
