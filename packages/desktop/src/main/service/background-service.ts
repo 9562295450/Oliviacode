@@ -33,7 +33,19 @@ function servicePort() {
 
   for (const char of APP_ID) hash = (hash * 31 + char.charCodeAt(0)) % 4096
 
-  return 0x7000 | hash
+  const base = 0x7000 | hash
+
+  // A test build runs beside the installed app, so it cannot share the one port the
+  // app-id hash derives. Its test root names its port: stable for that root, never
+  // the live app's, and two test roots only collide on a 1-in-512 hash.
+  const testRoot = process.env.OPENCODE_DESKTOP_TEST_ROOT
+  if (!testRoot) return base
+
+  let offset = 0
+
+  for (const char of testRoot) offset = (offset * 31 + char.charCodeAt(0)) % 512
+
+  return base + 1 + offset
 }
 
 export interface Interface {
