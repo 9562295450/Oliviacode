@@ -1622,4 +1622,238 @@
   letter-spacing: 0.01em;
 }
 
+/* ═══════════════════════════════════════════════════════════════════════════
+   FULL OVERHAUL PASS
+   The frame above stays; this pass gives it weather and touch. A slow aurora
+   breathes behind the whole shell, rows sheen on hover, presses spring,
+   and every scroll surface shares one violet-tinted thumb. Nothing here
+   animates layout: transforms ride the independent properties or opacity,
+   so the virtualized timeline never replays an entrance.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── aurora ambience ────────────────────────────────────────────────────── */
+
+[data-slot="olivia-shell"] {
+  position: relative;
+  isolation: isolate;
+}
+
+[data-slot="olivia-shell"]::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 46% 38% at 12% -6%, color-mix(in srgb, var(--owl-violet) 13%, transparent), transparent 70%),
+    radial-gradient(ellipse 40% 34% at 88% 4%, color-mix(in srgb, var(--owl-aurora-cyan) 8%, transparent), transparent 70%),
+    radial-gradient(ellipse 52% 40% at 78% 104%, color-mix(in srgb, var(--owl-aurora-magenta) 8%, transparent), transparent 70%),
+    radial-gradient(ellipse 34% 30% at 4% 96%, color-mix(in srgb, var(--owl-violet) 9%, transparent), transparent 70%);
+  background-size: 170% 170%, 170% 170%, 170% 170%, 170% 170%;
+  content: "";
+  pointer-events: none;
+  animation: owl-aurora-drift 28s ease-in-out infinite alternate;
+}
+
+@keyframes owl-aurora-drift {
+  from {
+    background-position: 0% 0%, 100% 0%, 100% 100%, 0% 100%;
+  }
+  to {
+    background-position: 34% 22%, 66% 18%, 58% 78%, 26% 84%;
+  }
+}
+
+/* ── selection & scroll surfaces ────────────────────────────────────────── */
+
+[data-slot="olivia-shell"] ::selection {
+  background: color-mix(in srgb, var(--owl-violet) 38%, transparent);
+}
+
+[data-slot="olivia-sessions"]::-webkit-scrollbar,
+[data-slot="olivia-inspector-scroll"]::-webkit-scrollbar {
+  width: 5px;
+}
+[data-slot="olivia-sessions"]::-webkit-scrollbar-thumb,
+[data-slot="olivia-inspector-scroll"]::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--owl-violet) 32%, transparent);
+}
+[data-slot="olivia-sessions"]::-webkit-scrollbar-thumb:hover,
+[data-slot="olivia-inspector-scroll"]::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--owl-violet) 55%, transparent);
+}
+[data-slot="olivia-sessions"]::-webkit-scrollbar-track,
+[data-slot="olivia-inspector-scroll"]::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ── session rows: sheen sweep + avatar glow ────────────────────────────── */
+
+[data-slot="olivia-row"] {
+  overflow: hidden;
+}
+[data-slot="olivia-row"]::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 20%,
+    color-mix(in srgb, var(--owl-violet-soft) 13%, transparent) 50%,
+    transparent 80%
+  );
+  content: "";
+  pointer-events: none;
+  transform: translateX(-120%);
+  transition: transform 620ms var(--owl-velvet);
+}
+[data-slot="olivia-row"]:hover::after {
+  transform: translateX(120%);
+}
+[data-slot="olivia-row"][data-active] {
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--owl-violet) 12%, transparent), transparent 72%),
+    var(--v2-background-bg-layer-02);
+}
+[data-slot="olivia-row"][data-active] [data-slot="olivia-avatar"] {
+  box-shadow: 0 0 10px color-mix(in srgb, var(--owl-violet) 45%, transparent);
+}
+
+/* ── rail: active verb glows ────────────────────────────────────────────── */
+
+[data-slot="olivia-rail-item"][data-active] svg {
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--owl-violet) 70%, transparent));
+}
+[data-slot="olivia-rail-item"]:hover {
+  scale: 1.08;
+}
+[data-slot="olivia-rail-item"]:active {
+  scale: 0.92;
+}
+[data-slot="olivia-rail-brand"]:hover {
+  scale: 1.06;
+}
+[data-slot="olivia-rail-brand"]:active {
+  scale: 0.94;
+}
+
+/* ── shared icon buttons press like physical keys ───────────────────────── */
+
+[data-slot="olivia-icon"] {
+  transition:
+    background-color var(--owl-anim-fast) ease,
+    color var(--owl-anim-fast) ease,
+    scale var(--owl-anim-fast) var(--owl-spring);
+}
+[data-slot="olivia-icon"]:active {
+  scale: 0.88;
+}
+
+/* ── inspector blocks settle on hover ───────────────────────────────────── */
+
+[data-slot="olivia-block"] {
+  transition: background-color var(--owl-anim-base) ease;
+}
+[data-slot="olivia-block"]:hover {
+  background: color-mix(in srgb, var(--v2-background-bg-layer-02) 55%, transparent);
+}
+
+/* ── composer: deeper focus bloom, springy submit ───────────────────────── */
+
+[data-slot="composer-face"]:focus-within,
+[data-slot="composer-content"]:focus-within {
+  box-shadow:
+    0 0 0 1px var(--owl-violet),
+    0 0 0 4px color-mix(in oklab, var(--owl-violet) 12%, transparent),
+    0 12px 36px rgb(0 0 0 / 0.28),
+    0 0 28px color-mix(in oklab, var(--owl-violet) 16%, transparent);
+}
+[data-action="composer-submit"] {
+  transition:
+    scale var(--owl-anim-fast) var(--owl-spring),
+    box-shadow var(--owl-anim-base) ease,
+    background-color var(--owl-anim-fast) ease,
+    color var(--owl-anim-fast) ease;
+}
+[data-action="composer-submit"]:hover {
+  scale: 1.07;
+}
+[data-action="composer-submit"]:active {
+  scale: 0.92;
+}
+
+/* ── timeline: the turn bullet breathes, tools glow on hover ────────────── */
+
+[data-slot="session-turn-assistant-content"] [data-slot="text-part-body"]::before {
+  animation: owl-bullet-breathe 3.4s ease-in-out infinite;
+}
+@keyframes owl-bullet-breathe {
+  0%,
+  100% {
+    opacity: 0.75;
+    filter: drop-shadow(0 0 2px color-mix(in srgb, var(--owl-violet) 40%, transparent));
+  }
+  50% {
+    opacity: 1;
+    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--owl-violet) 80%, transparent));
+  }
+}
+
+[data-component="tool-trigger"] {
+  border-radius: var(--owl-radius-row);
+  transition:
+    background-color var(--owl-anim-base) ease,
+    box-shadow var(--owl-anim-base) ease,
+    translate var(--owl-anim-fast) var(--owl-velvet);
+}
+[data-component="tool-trigger"]:hover {
+  background: color-mix(in srgb, var(--v2-background-bg-layer-02) 65%, transparent);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.18), 0 0 10px color-mix(in srgb, var(--owl-violet) 12%, transparent);
+  translate: 0 -1px;
+}
+
+[data-slot="user-message-body"] {
+  transition: border-color var(--owl-anim-base) ease, box-shadow var(--owl-anim-base) ease;
+}
+[data-slot="user-message-body"]:hover {
+  border-color: color-mix(in srgb, var(--owl-violet) 36%, var(--v2-border-border-muted));
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.2);
+}
+
+/* ── new-session stage: heading glow + mark halo ────────────────────────── */
+
+[data-slot="new-session-heading"] {
+  text-shadow: 0 0 32px color-mix(in srgb, var(--owl-violet) 22%, transparent);
+}
+[data-slot="new-session-mark"] {
+  box-shadow:
+    0 0 34px color-mix(in srgb, var(--owl-violet) 30%, transparent),
+    inset 0 1px color-mix(in srgb, white 14%, transparent);
+  animation: owl-mark-pulse 5.5s ease-in-out infinite;
+}
+@keyframes owl-mark-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 24px color-mix(in srgb, var(--owl-violet) 22%, transparent), inset 0 1px color-mix(in srgb, white 14%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 44px color-mix(in srgb, var(--owl-violet) 40%, transparent), inset 0 1px color-mix(in srgb, white 18%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="olivia-shell"]::before,
+  [data-slot="session-turn-assistant-content"] [data-slot="text-part-body"]::before,
+  [data-slot="new-session-mark"] {
+    animation: none;
+  }
+  [data-slot="olivia-row"]::after {
+    transition: none;
+  }
+}
+
+:root[data-motion="reduce"] [data-slot="olivia-shell"]::before,
+:root[data-motion="reduce"] [data-slot="session-turn-assistant-content"] [data-slot="text-part-body"]::before,
+:root[data-motion="reduce"] [data-slot="new-session-mark"] {
+  animation: none;
+}
+
 

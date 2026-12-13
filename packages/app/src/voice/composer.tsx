@@ -1,7 +1,6 @@
 import { Button } from "@opencode/ui/button"
 import { Icon } from "@opencode/ui/icon"
 import { IconButton } from "@opencode/ui/icon-button"
-import { Loader } from "@opencode/ui/loader"
 import { Schema } from "effect"
 import { makeEventListener } from "@solid-primitives/event-listener"
 import { createEffect, createSignal, For, onCleanup, onMount, Show, untrack, type ParentProps } from "solid-js"
@@ -273,12 +272,24 @@ function VoicePanel() {
   const voice = useVoice()
   const language = useLanguage()
   let panel!: HTMLElement
-  const orbState = () => {
+  // One phase drives the orb, the waveform, the label and the panel glow, so
+  // the whole surface agrees about what the call is doing right now.
+  const phase = () => {
+    const view = voice.view()
     if (voice.kokoro.view().status === "speaking" || voice.edge.speaking()) return "speaking"
-    if (voice.view().connecting) return "connecting"
-    if (voice.view().level > 0.05) return "active"
+    if (view.connecting) return "connecting"
+    if (view.muted && view.canMute) return "muted"
+    if (view.level > 0.05) return "listening"
+    if (view.latestCaption?.speaker === "user") return "thinking"
     return "ready"
   }
+  const orbState = phase
+
+  // The mic level lands on the panel as a CSS variable once per meter tick;
+  // the orb and bars read it with their own smoothing, nothing re-renders.
+  createEffect(() => {
+    if (panel) panel.style.setProperty("--voice-level", String(voice.view().level))
+  })
 
   const [position, setPosition, , ready] = persisted(Persist.global("voice.panel"), PanelState, {
     x: 0,
@@ -365,6 +376,7 @@ function VoicePanel() {
     <section
       ref={panel}
       class="voice-panel"
+      data-phase={phase()}
       aria-label={language.t("voice.panel")}
       style={{ transform: voicePanelTransform(panelState()) }}
       onPointerDown={(event) => {
@@ -401,45 +413,51 @@ function VoicePanel() {
     >
       <div class="voice-controls">
         <VoiceOrb state={orbState()} />
-        <meter class="voice-level" min={0} max={1} value={voice.view().level} aria-label={language.t("voice.level")} />
-        <span class="voice-title">{voice.view().title}</span>
-        <Show when={voice.view().canRejoin}>
-          <Button size="small" variant="outline" onClick={voice.rejoin}>
-            {language.t("voice.rejoin")}
-          </Button>
-        </Show>
-        <Button
-          size="small"
-          variant="ghost"
-          disabled={!voice.view().canMute}
-          aria-pressed={voice.view().muted}
-          onClick={voice.mute}
-        >
-          {language.t(voice.view().muted ? "voice.unmute" : "voice.mute")}
-        </Button>
-        <Button size="small" variant="ghost" onClick={voice.end}>
-          {language.t("voice.end")}
-        </Button>
-        <IconButton
-          type="button"
-          size="small"
-          variant="ghost-muted"
-          icon={<Icon name={position.expanded ? "chevron-down" : "chevron-up"} />}
-          aria-expanded={position.expanded}
-          aria-label={language.t(position.expanded ? "voice.captions.hide" : "voice.captions.show")}
-          disabled={!canToggleVoiceCaptions(panelState())}
-          onClick={() => setPosition("expanded", !position.expanded)}
-        />
+        <div class="voice-heading">
+          <span class="voice-title">{voice.view().title}</span>
+          <Show when={phase()} keyed>
+            {(current) => (
+              <span class="voice-phase-label" role="status">
+                {language.t(`voice.phase.${current}`)}
+              </span>
+            )}
+          </Show>
+        </div>
+        <div class="voice-actions">
+          <Show when={voice.view().canRejoin}>
+            <button type="button" class="voice-btn" onClick={voice.rejoin}>
+              {language.t("voice.rejoin")}
+            </button>
+          </Show>
+          <button
+            type="button"
+            class="voice-btn"
+            data-muted={voice.view().muted ? "" : undefined}
+            disabled={!voice.view().canMute}
+            aria-pressed={voice.view().muted}
+            onClick={voice.mute}
+          >
+            <Icon name={voice.view().muted ? "outline-audio" : "outline-wave-audio"} />
+            {language.t(voice.view().muted ? "voice.unmute" : "voice.mute")}
+          </button>
+          <button type="button" class="voice-btn voice-btn-end" onClick={voice.end}>
+            <Icon name="stop" />
+            {language.t("voice.end")}
+          </button>
+          <IconButton
+            type="button"
+            size="small"
+            variant="ghost-muted"
+            icon={<Icon name={position.expanded ? "chevron-down" : "chevron-up"} />}
+            aria-expanded={position.expanded}
+            aria-label={language.t(position.expanded ? "voice.captions.hide" : "voice.captions.show")}
+            disabled={!canToggleVoiceCaptions(panelState())}
+            onClick={() => setPosition("expanded", !position.expanded)}
+          />
+        </div>
       </div>
-      <Show when={voice.view().connecting}>
-        <p class="voice-status" role="status">
-          <Loader class="size-3.5 shrink-0" />
-          {language.t("voice.connecting")}
-        </p>
-      </Show>
-      <Show when={voice.kokoro.view().status === "speaking"}>
-        <p class="voice-status" role="status">{language.t("voice.setup.speaking")}</p>
-      </Show>
+      <VoiceWave />
+      <meter class="voice-level" min={0} max={1} value={voice.view().level} aria-label={language.t("voice.level")} />
       <Show when={voice.kokoro.view().status === "failed"}>
         <p class="voice-status" role="alert">{language.t("voice.setup.failed")}</p>
       </Show>
@@ -453,10 +471,10 @@ function VoicePanel() {
       <Show
         when={position.expanded}
         fallback={
-          <Show when={voice.view().latestCaption}>
+          <Show when={voice.view().latestCaption} keyed>
             {(latest) => (
               <p class="voice-caption voice-latest">
-                <span>{speaker(latest().speaker)}</span> {latest().text}
+                <span>{speaker(latest.speaker)}</span> {latest.text}
               </p>
             )}
           </Show>
@@ -464,8 +482,11 @@ function VoicePanel() {
       >
         <div class="voice-captions" data-scrollable>
           <For each={voice.view().captions}>
-            {(caption) => (
-              <p class="voice-caption">
+            {(caption, index) => (
+              <p
+                class="voice-caption"
+                style={`animation-delay:${Math.min(index() * 35, 210)}ms`}
+              >
                 <span>{speaker(caption.speaker)}</span> {caption.text}
               </p>
             )}
@@ -479,9 +500,33 @@ function VoicePanel() {
 function VoiceOrb(props: { state: string }) {
   return (
     <span class="voice-orb" data-state={props.state} aria-hidden="true">
+      <span class="voice-orb-halo" />
       <span class="voice-orb-ring" />
+      <span class="voice-orb-ring voice-orb-ring-late" />
       <span class="voice-orb-core" />
     </span>
+  )
+}
+
+/**
+ * The amplitude bar field under the controls: a pill of bars that breathe
+ * with the mic level while listening and dance on their own clocks while
+ * the reply plays. Heights come from the panel's --voice-level variable,
+ * so the meter tick never re-renders the tree.
+ */
+function VoiceWave() {
+  const bars = Array.from({ length: 28 }, (_, i) => 0.3 + 0.7 * Math.abs(Math.sin(i * 1.63)))
+  return (
+    <div class="voice-wave" aria-hidden="true">
+      <For each={bars}>
+        {(gain, i) => (
+          <span
+            class="voice-wave-bar"
+            style={`--bar-gain:${gain.toFixed(3)};animation-delay:${(i() % 9) * 90}ms`}
+          />
+        )}
+      </For>
+    </div>
   )
 }
 

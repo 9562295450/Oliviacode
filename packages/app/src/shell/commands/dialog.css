@@ -256,3 +256,40 @@
     min-height: 44px;
   }
 }
+
+/* ── overhaul pass: the palette springs in, rows sheen ─────────────────── */
+
+[data-component="dialog-v2"]:has(.command-palette) [data-slot="dialog-container"] {
+  border: 1px solid color-mix(in srgb, var(--owl-violet) 26%, var(--v2-border-border-muted));
+  box-shadow:
+    0 30px 80px rgb(0 0 0 / 0.5),
+    0 0 42px color-mix(in srgb, var(--owl-violet) 16%, transparent);
+  animation: owl-palette-in 300ms var(--owl-spring) both;
+}
+@keyframes owl-palette-in {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+    scale: 0.985;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+}
+.command-palette-row-main {
+  transition: translate var(--owl-anim-fast) var(--owl-velvet);
+}
+.command-palette-results [data-slot="search-list-row"]:hover .command-palette-row-main,
+.command-palette-results [data-slot="search-list-row"][data-active] .command-palette-row-main {
+  translate: 2px 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-component="dialog-v2"]:has(.command-palette) [data-slot="dialog-container"] {
+    animation: none;
+  }
+}
+:root[data-motion="reduce"] [data-component="dialog-v2"]:has(.command-palette) [data-slot="dialog-container"] {
+  animation: none;
+}

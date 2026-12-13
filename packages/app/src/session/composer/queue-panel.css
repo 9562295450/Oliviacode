@@ -8,3 +8,31 @@
   :is([data-component="button-v2"], [data-component="icon-button-v2"]):is(:focus-visible, [data-state="focus"]) {
   outline-offset: -2px;
 }
+
+/* ── overhaul pass: queued work settles in with a violet edge ──────────── */
+
+[data-component="session-queue-panel"] {
+  border: 1px solid color-mix(in srgb, var(--owl-violet) 20%, var(--v2-border-border-muted));
+  box-shadow: 0 14px 38px rgb(0 0 0 / 0.3), 0 0 22px color-mix(in srgb, var(--owl-violet) 12%, transparent);
+  animation: owl-queue-in 300ms var(--owl-spring) both;
+}
+@keyframes owl-queue-in {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+    scale: 0.99;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-component="session-queue-panel"] {
+    animation: none;
+  }
+}
+:root[data-motion="reduce"] [data-component="session-queue-panel"] {
+  animation: none;
+}

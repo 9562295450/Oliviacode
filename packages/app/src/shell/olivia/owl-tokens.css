@@ -44,6 +44,29 @@
   --owl-base: 160ms;
   --owl-slow: 240ms;
 
+  /* Motion, second voicing: springs for surfaces that arrive (panels, cards,
+     the voice orb), velvet for surfaces that settle. Overshoot is reserved
+     for entrances and presses, never for layout shifts. */
+  --owl-spring: cubic-bezier(0.34, 1.45, 0.5, 1);
+  --owl-velvet: cubic-bezier(0.22, 1, 0.36, 1);
+  --owl-anim-fast: 140ms;
+  --owl-anim-base: 220ms;
+  --owl-anim-slow: 360ms;
+
+  /* Aurora stops: the drifting light behind the shell and the new-session
+     stage. Violet is home; cyan and fuchsia are weather. */
+  --owl-aurora-cyan: #54d8ff;
+  --owl-aurora-magenta: #c86bff;
+
+  /* Voice phases. One signal, read at a glance: warm is the user, cool is
+     the machine thinking, bright violet is the machine speaking over the
+     orb's own gradient. Muted is the only grey the voice UI allows. */
+  --owl-phase-ready: #9a6bff;
+  --owl-phase-listening: #ffa06b;
+  --owl-phase-thinking: #6fd3ff;
+  --owl-phase-speaking: #c86bff;
+  --owl-phase-muted: #8e87a8;
+
   /* Brand, independent of theme so the mark is identical everywhere. */
   --owl-violet: #7c4dff;
   --owl-violet-deep: #5b2bd9;
@@ -62,7 +85,19 @@
     --owl-fast: 0ms;
     --owl-base: 0ms;
     --owl-slow: 0ms;
+    --owl-anim-fast: 0ms;
+    --owl-anim-base: 0ms;
+    --owl-anim-slow: 0ms;
   }
+}
+
+:root[data-motion="reduce"] {
+  --owl-fast: 0ms;
+  --owl-base: 0ms;
+  --owl-slow: 0ms;
+  --owl-anim-fast: 0ms;
+  --owl-anim-base: 0ms;
+  --owl-anim-slow: 0ms;
 }
 
 /* The notched panel. One clip-path, used by the main surface and the command palette. */

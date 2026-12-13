@@ -35,3 +35,15 @@
     text-decoration: line-through;
   }
 }
+
+/* ── overhaul pass: live todo glows, rows acknowledge hover ────────────── */
+
+[data-slot="session-todo-glyph"][data-status="in_progress"] {
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--owl-violet) 75%, transparent));
+}
+[data-slot="session-todo-row"] {
+  transition: background-color var(--owl-anim-fast) ease, translate var(--owl-anim-fast) var(--owl-velvet);
+}
+[data-slot="session-todo-row"]:hover {
+  translate: 2px 0;
+}

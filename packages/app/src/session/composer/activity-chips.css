@@ -239,3 +239,20 @@
     animation: none;
   }
 }
+
+/* ── overhaul pass: activity chip lifts, panel glows at the edge ───────── */
+
+[data-slot="session-activity-summary"] {
+  transition:
+    translate var(--owl-anim-fast) var(--owl-velvet),
+    border-color var(--owl-anim-base) ease,
+    box-shadow var(--owl-anim-base) ease;
+}
+[data-slot="session-activity-summary"]:hover {
+  translate: 0 -1px;
+  border-color: color-mix(in srgb, var(--owl-violet) 34%, var(--v2-border-border-muted));
+  box-shadow: 0 8px 22px rgb(0 0 0 / 0.24), 0 0 14px color-mix(in srgb, var(--owl-violet) 14%, transparent);
+}
+[data-slot="session-activity-summary"]:active {
+  scale: 0.97;
+}

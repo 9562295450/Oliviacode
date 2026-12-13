@@ -622,3 +622,32 @@
   font-style: normal;
   color: var(--v2-text-text-faint);
 }
+
+/* ── overhaul pass: egress controls press and settle like the rest ─────── */
+
+[data-slot="olivia-rotate"],
+[data-slot="olivia-arm"],
+[data-slot="olivia-lane"],
+[data-slot="olivia-scheme"] {
+  transition:
+    scale var(--owl-anim-fast) var(--owl-spring),
+    background-color var(--owl-anim-fast) ease,
+    border-color var(--owl-anim-base) ease,
+    color var(--owl-anim-fast) ease,
+    box-shadow var(--owl-anim-base) ease;
+}
+[data-slot="olivia-rotate"]:active:not(:disabled),
+[data-slot="olivia-arm"]:active,
+[data-slot="olivia-lane"]:active,
+[data-slot="olivia-scheme"]:active {
+  scale: 0.94;
+}
+[data-slot="olivia-rotate"]:hover:not(:disabled) {
+  box-shadow: 0 0 16px color-mix(in srgb, var(--v2-text-text-accent) 30%, transparent);
+}
+[data-slot="egress-field"] input {
+  transition: border-color var(--owl-anim-fast) ease, box-shadow var(--owl-anim-base) ease;
+}
+[data-slot="egress-field"] input:focus {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--owl-violet) 18%, transparent);
+}

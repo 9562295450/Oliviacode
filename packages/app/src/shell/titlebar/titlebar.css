@@ -184,3 +184,17 @@
     animation-range: calc(100% - 1.1px) calc(100% - 1px);
   }
 }
+
+/* ── overhaul pass: tabs lift and glow ──────────────────────────────────── */
+
+[data-slot="titlebar-tab-item"] {
+  transition:
+    background-color var(--owl-anim-fast) ease,
+    translate var(--owl-anim-fast) var(--owl-velvet);
+}
+[data-slot="titlebar-tab-item"]:hover {
+  translate: 0 -1px;
+}
+[data-slot="titlebar-tab-item"]:active {
+  scale: 0.97;
+}

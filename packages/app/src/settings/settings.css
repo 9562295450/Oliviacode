@@ -2399,3 +2399,39 @@
   [data-slot="tabs-v2-trigger"] {
   padding-inline: 8px;
 }
+
+/* ── overhaul pass: nav springs, glass cards, soft entrances ─────────── */
+
+.settings-nav [data-slot="tabs-v2-trigger"] {
+  transition:
+    background-color var(--owl-anim-fast) ease,
+    color var(--owl-anim-fast) ease,
+    translate var(--owl-anim-fast) var(--owl-velvet);
+}
+.settings-nav [data-slot="tabs-v2-trigger"]:hover {
+  translate: 2px 0;
+}
+.settings-nav [data-slot="tabs-v2-trigger"]:active {
+  scale: 0.98;
+}
+.settings-screen .settings-tab-body {
+  animation: owl-settings-in 320ms var(--owl-velvet) both;
+}
+@keyframes owl-settings-in {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-screen .settings-tab-body {
+    animation: none;
+  }
+}
+:root[data-motion="reduce"] .settings-screen .settings-tab-body {
+  animation: none;
+}
