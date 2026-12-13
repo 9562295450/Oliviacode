@@ -1,5 +1,56 @@
-import { ModelArch, Transcriber, type Stream, type TranscriptEventListener } from "@moonshine-ai/moonshine-wasm"
+import {
+  AssetDownloader,
+  ModelArch,
+  Transcriber,
+  type Stream,
+  type TranscriptEventListener,
+} from "@moonshine-ai/moonshine-wasm"
 import wasmUrl from "@moonshine-ai/moonshine-wasm/moonshine.wasm?url"
+
+/**
+ * Progress-first downloader.
+ *
+ * The stock downloader awaits `cache.put(url, response.clone())` before it
+ * reads a single byte for progress — the entire first model file transfers
+ * in silence, the panel sits at 0%, and a slow or stalled CDN socket plus
+ * the host's no-progress timeout turned that into kill-and-retry forever.
+ * Read the body with progress first, then cache the assembled bytes (a
+ * memory operation, no network phase), and give every fetch a stall deadline.
+ */
+class ProgressDownloader extends AssetDownloader {
+  override async fetchFile(url: string): Promise<Uint8Array> {
+    const self = this as unknown as {
+      openCache(): Promise<Cache | undefined>
+      readWithProgress(response: Response, file: string): Promise<ArrayBuffer>
+      reportProgress(loaded: number, total: number | undefined, file: string): void
+      finishFile(bytes: number): void
+    }
+    const cache = await self.openCache()
+
+    if (cache) {
+      const hit = await cache.match(url)
+      if (hit) {
+        const buf = await hit.arrayBuffer()
+        self.reportProgress(buf.byteLength, buf.byteLength, url.split(/[?#]/)[0]?.split("/").pop() ?? url)
+        self.finishFile(buf.byteLength)
+        return new Uint8Array(buf)
+      }
+    }
+
+    const response = await fetch(url, { signal: AbortSignal.timeout(30_000) })
+    if (!response.ok) throw new Error(`Failed to download ${url}: ${response.status} ${response.statusText}`)
+
+    const file = url.split(/[?#]/)[0]?.split("/").pop() ?? url
+    const buf = await self.readWithProgress(response, file)
+    self.finishFile(buf.byteLength)
+
+    if (cache) {
+      await cache.put(url, new Response(buf.slice(0))).catch(() => undefined)
+    }
+
+    return new Uint8Array(buf)
+  }
+}
 
 /**
  * Our own Moonshine STT worker.
@@ -65,20 +116,39 @@ function queuePasses() {
     .catch(() => undefined)
 }
 
+/** Module init spawns the wasm pthread pool; if a pool worker never answers, this is the only way out. */
+const INIT_TIMEOUT_MS = 45_000
+
 async function load(attempt: number) {
   transcriber?.close()
   transcriber = undefined
-  transcriber = await Transcriber.load({
-    language: "en",
-    modelArch: ModelArch.SmallStreaming,
-    moduleOptions: {
-      // The wasm binary is a bundled asset; everything else resolves normally.
-      locateFile: (path) => (path.endsWith(".wasm") ? wasmUrl : path),
-    },
-    onProgress: (loaded, total) => {
-      if (total) post({ type: "progress", attempt, progress: Math.min(1, loaded / total) })
-    },
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error("Speech engine failed to start (worker pool did not respond). Try again.")),
+      INIT_TIMEOUT_MS,
+    )
   })
+  try {
+    transcriber = await Promise.race([
+      Transcriber.load({
+        language: "en",
+        modelArch: ModelArch.SmallStreaming,
+        downloader: new ProgressDownloader({
+          onProgress: (loaded, total) => {
+            if (total) post({ type: "progress", attempt, progress: Math.min(1, loaded / total) })
+          },
+        }),
+        moduleOptions: {
+          // The wasm binary is a bundled asset; everything else resolves normally.
+          locateFile: (path) => (path.endsWith(".wasm") ? wasmUrl : path),
+        },
+      }),
+      timeout,
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
   post({ type: "loaded", attempt })
 }
 
