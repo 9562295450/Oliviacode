@@ -153,9 +153,12 @@ export async function checkForUpdates(): Promise<UpdateStatus> {
 
   publish({ state: "checking" })
 
-  // Re-asserted at call time: the configured log once showed allowDowngrade true
-  // on a build that set it false at startup, and a downgrade offer is an install
-  // loop, never an update.
+  // Re-asserted at call time, both flags: a renderer check can race startup, and
+  // electron-updater's channel setter flips allowDowngrade back on while loading
+  // the feed config inside the check — the version guard in the available handler
+  // is what ultimately refuses a downgrade, and autoDownload=false is what stops
+  // the internal download from starting before that guard can publish.
+  autoUpdater.autoDownload = false
   autoUpdater.allowDowngrade = false
 
   try {
@@ -181,6 +184,9 @@ export async function downloadUpdate(): Promise<UpdateStatus> {
   if (status.state !== "available") return status
 
   publish(downloading(status.version, 0))
+
+  autoUpdater.autoDownload = false
+  autoUpdater.allowDowngrade = false
 
   try {
     await autoUpdater.downloadUpdate()
