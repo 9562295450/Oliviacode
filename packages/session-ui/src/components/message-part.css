@@ -1,3 +1,11 @@
+/* Timeline hosts virtualize and measure rows; CV containment would freeze a streamed row's
+   measured height while its content grows offscreen, overlapping the next row. */
+[data-timeline-row] [data-component="assistant-message"] {
+  content-visibility: visible;
+  /* Hovering the virtualizer remounts rows on scroll; replaying the entrance would shift them mid-scroll. */
+  animation: none;
+}
+
 [data-component="assistant-message"] {
   content-visibility: auto;
   width: 100%;
@@ -695,8 +703,25 @@
 
 [data-component="reasoning-part"] {
   width: 100%;
+  min-width: 0;
   color: var(--v2-text-text-muted);
   line-height: var(--line-height-normal);
+
+  /* Dim collapsed thinking block; the expanded body keeps the tool rail from basic-tool.css. */
+  [data-slot="basic-tool-tool-title"] {
+    color: var(--v2-text-text-muted);
+    font-weight: 530;
+  }
+
+  [data-slot="basic-tool-tool-subtitle"] {
+    color: var(--v2-text-text-faint);
+  }
+
+  > [data-component="collapsible"].tool-collapsible > [data-slot="collapsible-content"] {
+    margin-inline-start: 5px;
+    padding-inline-start: 14px;
+    border-inline-start: 1px solid color-mix(in srgb, var(--owl-violet) 18%, transparent);
+  }
 
   [data-component="markdown"] {
     margin-top: 0;

@@ -44,8 +44,8 @@ import { Dialog, DialogBody, DialogHeader, DialogTitle } from "@opencode/ui/dial
 import { IconButton } from "@opencode/ui/icon-button"
 import { TextShimmer } from "@opencode/ui/text-shimmer"
 import { AnimatedNumber } from "@opencode/ui/animated-number"
+import { prefersReducedMotion } from "@opencode/ui/motion"
 import { changedFileDiff, patchFileGroups } from "../components/apply-patch-file"
-import { animate } from "@kitlangton/solid-motion"
 import { SessionProgressIndicatorV2 } from "../v2/components/session-progress-indicator-v2"
 import type {
   FileDiffInfo,
@@ -84,36 +84,23 @@ import {
 import { LinkedText } from "../components/linked-text"
 
 function ShellSubmessage(props: { text: string; animate?: boolean }) {
-  let widthRef: HTMLSpanElement | undefined
   let valueRef: HTMLSpanElement | undefined
 
+  // Visible by default; the fade only enhances a fresh mount, so a remount the virtualizer
+  // interrupts can never strand the command at width 0 / opacity 0.
   onMount(() => {
-    if (!props.animate) return
-    requestAnimationFrame(() => {
-      if (widthRef) {
-        animate(widthRef, { width: "auto" }, { type: "spring", visualDuration: 0.25, bounce: 0 })
-      }
-
-      if (valueRef) {
-        valueRef.animate?.(
-          { opacity: [0, 1], filter: ["blur(2px)", "blur(0px)"] },
-          { duration: 320, easing: "cubic-bezier(0.16, 1, 0.3, 1)" },
-        )
-        valueRef.style.opacity = "1"
-        valueRef.style.filter = "blur(0px)"
-      }
+    if (!props.animate || prefersReducedMotion()) return
+    valueRef?.animate?.({ opacity: [0, 1], filter: ["blur(2px)", "blur(0px)"] }, {
+      duration: 320,
+      easing: "cubic-bezier(0.16, 1, 0.3, 1)",
     })
   })
 
   return (
     <span data-component="shell-submessage" dir="ltr">
-      <span ref={widthRef} data-slot="shell-submessage-width" style={{ width: props.animate ? "0px" : undefined }}>
+      <span data-slot="shell-submessage-width">
         <span data-slot="basic-tool-tool-subtitle">
-          <span
-            ref={valueRef}
-            data-slot="shell-submessage-value"
-            style={props.animate ? { opacity: 0, filter: "blur(2px)" } : undefined}
-          >
+          <span ref={valueRef} data-slot="shell-submessage-value">
             {props.text}
           </span>
         </span>

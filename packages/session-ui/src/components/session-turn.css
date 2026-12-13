@@ -45,6 +45,7 @@
 
   [data-slot="session-turn-thinking-row"] {
     width: 100%;
+    min-width: 0;
     margin-top: 12px;
   }
 
@@ -84,35 +85,18 @@
     }
   }
 
-  [data-component="text-reveal"].session-turn-thinking-heading {
+  /* Streaming heading: truncate keeps the track at the row width (not a measured px width that
+     can strand a mid-word crop), and the track mask fades the cut instead of cropping hard. */
+  [data-component="reasoning-part"] [data-component="text-reveal"] {
     flex: 1 1 auto;
     min-width: 0;
+    max-width: 100%;
     color: var(--v2-text-text-faint);
     font-weight: var(--font-weight-regular);
 
-    &::after {
-      content: "";
-      animation: owl-thinking-dots 1.4s steps(1) infinite;
-    }
-
-    :root[data-motion="reduce"] &::after {
-      animation: none;
-      content: "…";
-    }
-  }
-
-  @keyframes owl-thinking-dots {
-    0% {
-      content: "";
-    }
-    25% {
-      content: ".";
-    }
-    50% {
-      content: "..";
-    }
-    75% {
-      content: "...";
+    [data-slot="text-reveal-track"] {
+      mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+      -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
     }
   }
 
@@ -323,4 +307,14 @@
 
 [data-slot="session-turn-list"] {
   gap: 24px;
+}
+
+/* Revealing a row lands it below the sticky host header instead of under it. */
+[data-timeline-row] {
+  scroll-margin-top: max(24px, var(--session-header-height, 0px));
+}
+
+/* A standalone shell row gets breathing room above its card; grouped shells keep the list gap. */
+[data-timeline-row="Shell"] [data-component="session-shell-message"] {
+  margin-top: 8px;
 }

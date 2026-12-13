@@ -1300,7 +1300,7 @@ export function AssistantReasoningContent(props: {
                 }
               >
                 <span data-slot="basic-tool-tool-subtitle">
-                  <TextReveal text={heading()} />
+                  <TextReveal text={heading()} truncate />
                 </span>
               </Show>
             </div>
