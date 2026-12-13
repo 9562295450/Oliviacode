@@ -28,7 +28,10 @@ export function transitionKokoro(state: KokoroState, event: KokoroEvent): Kokoro
   if (event.type === "progress") {
     if (state.status !== "loading") return state
 
-    return { ...state, progress: Math.max(state.progress, Math.max(0, Math.min(1, event.progress))) }
+    // Not monotonic: asset downloads run in phases (voice files, then G2P), each
+    // reporting its own fraction. Ratcheting to max pinned the bar at a phase
+    // boundary (100% of phase one) while phase two was still downloading.
+    return { ...state, progress: Math.max(0, Math.min(1, event.progress)) }
   }
 
   if (event.type === "loaded") {

@@ -44,18 +44,48 @@ export function createKokoroVoice() {
     worker.postMessage({ type: "speak", attempt, utterance, text })
   }
 
+  // No-progress deadline for a load: progress re-arms it, loaded/failed clears it.
+  // Without it a wedged worker (deadlocked init after the download finished)
+  // held the panel at its last percentage forever.
+  const LOAD_TIMEOUT_MS = 180_000
+  let loadTimer: ReturnType<typeof setTimeout> | undefined
+
+  const clearLoadTimer = () => {
+    if (loadTimer) clearTimeout(loadTimer)
+    loadTimer = undefined
+  }
+
+  const armLoadTimer = (attempt: number) => {
+    clearLoadTimer()
+    loadTimer = setTimeout(() => {
+      worker?.terminate()
+      worker = undefined
+      dispatch({ type: "failed", attempt })
+    }, LOAD_TIMEOUT_MS)
+  }
+
   const receive = (event: MessageEvent<WorkerMessage>) => {
     const message = event.data
     const state = store.state
 
-    if (message.type === "progress")
+    if (message.type === "progress") {
+      armLoadTimer(message.attempt)
       return dispatch({ type: "progress", attempt: message.attempt, progress: message.progress })
-    if (message.type === "loaded") return dispatch({ type: "loaded", attempt: message.attempt })
+    }
+    if (message.type === "loaded") {
+      clearLoadTimer()
+      return dispatch({ type: "loaded", attempt: message.attempt })
+    }
     if (message.type === "failed") {
+      clearLoadTimer()
       inFlight = false
       queue = []
       sources.forEach((source) => source.stop())
       sources = []
+      if (state.status === "loading") {
+        worker?.terminate()
+        worker = undefined
+      }
       return dispatch({ type: "failed", attempt: message.attempt })
     }
 
@@ -95,6 +125,7 @@ export function createKokoroVoice() {
 
   onCleanup(() => {
     dispatch({ type: "disposed" })
+    clearLoadTimer()
     worker?.terminate()
     sources.forEach((source) => source.stop())
     void context?.close().catch(() => undefined)
@@ -117,12 +148,14 @@ export function createKokoroVoice() {
       if (store.state.status === "loading" || store.state.status === "ready" || store.state.status === "speaking") return
       const attempt = kokoroAttempt(store.state) + 1
       dispatch({ type: "load", attempt })
+      armLoadTimer(attempt)
       context ??= new AudioContext()
       void context.resume().catch(() => undefined)
       startWorker().postMessage({ type: "load", attempt })
     },
     cancel() {
       if (store.state.status !== "loading") return
+      clearLoadTimer()
       worker?.terminate()
       worker = undefined
       dispatch({ type: "cancel", attempt: store.state.attempt })

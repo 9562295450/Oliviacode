@@ -63,13 +63,22 @@ worker.addEventListener("message", (event: MessageEvent<Request>) => {
   const request = event.data
 
   if (request.type === "load") {
-    void make(request.attempt).then(
+    // Bound the whole make (module init, downloads, construct, warm-up): a wedged
+    // worker pool otherwise holds the panel at its last percentage forever.
+    const LOAD_TIMEOUT_MS = 90_000
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Kokoro load timed out")), LOAD_TIMEOUT_MS)
+    })
+    void Promise.race([make(request.attempt), timeout]).then(
       (engine) => {
         tts = engine
         worker.postMessage({ type: "loaded", attempt: request.attempt } satisfies Response)
       },
       () => worker.postMessage({ type: "failed", attempt: request.attempt } satisfies Response),
-    )
+    ).finally(() => {
+      if (timer) clearTimeout(timer)
+    })
 
     return
   }
