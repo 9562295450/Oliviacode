@@ -102,6 +102,11 @@ export function transitionVoiceGate(state: VoiceGateState, event: VoiceGateEvent
 
 /** How long an announcement must still wait; reading it changes nothing. */
 export function voiceGateDelay(state: VoiceGateState, now: number) {
+  // The chatter cap outranks a stuck "user speaking" reading: ambient noise or
+  // speaker echo can hold the mic RMS over threshold indefinitely, and checking
+  // user-speaking first made the cap unreachable — replies only ever announced
+  // after the user spoke again, one turn behind.
+  if (state.status === "holding" && now - state.heldAt >= CHATTER_CAP_MS) return 0
   if (state.user.status === "speaking") return QUIET_MS
   const userAt = state.user.endedAt
   const assistantAt = state.assistant.status === "speaking" ? state.assistant.at : state.assistant.endedAt

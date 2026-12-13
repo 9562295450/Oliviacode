@@ -1,4 +1,18 @@
-import { KokoroTTS } from "kokoro-js"
+import { loadMoonshineModule, TextToSpeech } from "@moonshine-ai/moonshine-wasm"
+import wasmUrl from "@moonshine-ai/moonshine-wasm/moonshine.wasm?url"
+import { ProgressDownloader } from "./progress-downloader"
+
+/**
+ * Kokoro-82M spoken replies, synthesized by the Moonshine WASM instead of
+ * transformers.js. Same host protocol as before (load → progress/loaded/
+ * failed, speak → audio). The native engine shares the STT module, wasm,
+ * and model cache, and measured roughly 2x faster than the JS phonemizer
+ * path in end-to-end smokes — the first reply no longer pays lazy session
+ * creation inside the call, because load warms the synthesizer up once.
+ * Piper voices are not used: the upstream native loader rejects in-memory
+ * voice directories (see voice setup notes); catalog Kokoro loads by
+ * filename and works.
+ */
 
 type Request =
   | { type: "load"; attempt: number }
@@ -14,23 +28,44 @@ const worker = globalThis as unknown as {
   addEventListener(type: "message", listener: (event: MessageEvent<Request>) => void): void
   postMessage(message: Response, transfer?: Transferable[]): void
 }
-let model: KokoroTTS | undefined
+let tts: TextToSpeech | undefined
 let synthesis = Promise.resolve()
+
+async function make(attempt: number): Promise<TextToSpeech> {
+  const mod = await loadMoonshineModule({
+    locateFile: (path) => (path.endsWith(".wasm") ? wasmUrl : path),
+  })
+  const engine = new TextToSpeech()
+    .language("en_us")
+    .voice("kokoro_af_heart")
+    .useModule(mod)
+    .useDownloader(
+      new ProgressDownloader({
+        onProgress: (fraction) => {
+          worker.postMessage({ type: "progress", attempt, progress: fraction } satisfies Response)
+        },
+      }),
+    )
+    .onProgress((fraction) => {
+      worker.postMessage({ type: "progress", attempt, progress: fraction } satisfies Response)
+    })
+  await engine.load()
+  // Warm-up synthesis: create the sessions now (setup), not inside the first reply.
+  try {
+    engine.synthesize("Ready.")
+  } catch {
+    // A failed warm-up must not fail the load; the first real speak retries once.
+  }
+  return engine
+}
 
 worker.addEventListener("message", (event: MessageEvent<Request>) => {
   const request = event.data
 
   if (request.type === "load") {
-    void KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", {
-      dtype: "q8",
-      device: "wasm",
-      progress_callback: (progress) => {
-        if (!("progress" in progress) || typeof progress.progress !== "number") return
-        worker.postMessage({ type: "progress", attempt: request.attempt, progress: progress.progress } satisfies Response)
-      },
-    }).then(
-      (tts) => {
-        model = tts
+    void make(request.attempt).then(
+      (engine) => {
+        tts = engine
         worker.postMessage({ type: "loaded", attempt: request.attempt } satisfies Response)
       },
       () => worker.postMessage({ type: "failed", attempt: request.attempt } satisfies Response),
@@ -40,23 +75,33 @@ worker.addEventListener("message", (event: MessageEvent<Request>) => {
   }
 
   synthesis = synthesis.then(async () => {
-    if (!model) return worker.postMessage({ type: "failed", attempt: request.attempt } satisfies Response)
+    if (!tts) return worker.postMessage({ type: "failed", attempt: request.attempt } satisfies Response)
 
-    try {
-      const audio = await model.generate(request.text, { voice: "af_heart" })
-      const samples = audio.audio.slice()
+    const speak = () => {
+      const result = tts!.synthesize(request.text)
+      const samples = result.audio.slice()
       worker.postMessage(
         {
           type: "audio",
           attempt: request.attempt,
           utterance: request.utterance,
           samples,
-          sampleRate: audio.sampling_rate,
+          sampleRate: result.sampleRate,
         } satisfies Response,
         [samples.buffer as ArrayBuffer],
       )
+    }
+
+    try {
+      speak()
     } catch {
-      worker.postMessage({ type: "failed", attempt: request.attempt } satisfies Response)
+      // One rebuild-and-retry instead of wedging the host on a dead engine.
+      try {
+        tts = await make(request.attempt)
+        speak()
+      } catch {
+        worker.postMessage({ type: "failed", attempt: request.attempt } satisfies Response)
+      }
     }
   })
 })

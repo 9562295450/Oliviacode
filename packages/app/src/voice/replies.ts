@@ -66,6 +66,35 @@ export class ReplyWatch {
       state.reply = undefined
     })
 
+    if (replies.length === 0) {
+      // Fallback for shape drift: strict idle-boundary matching can find nothing
+      // when prompt-id registration or the idle outcome shape moves. Announce
+      // the latest completed assistant reply newer than the last user message,
+      // attributed to the newest pending voice prompt; `delivered` (recorded
+      // when the reply is heard) keeps it from repeating.
+      const pending = [...this.prompts.values()].filter((prompt) => prompt.sessionID === sessionID)
+      const prompt = pending.at(-1)
+      if (prompt) {
+        let lastUserIndex = -1
+        messages.forEach((message, index) => {
+          if (message.type === "user" || message.type === "synthetic") lastUserIndex = index
+        })
+
+        for (let index = messages.length - 1; index > lastUserIndex; index--) {
+          const message = messages[index]
+          if (!message || message.type !== "assistant" || !message.time.completed || message.error) continue
+          if (this.delivered.has(`${sessionID}:${message.id}`)) break
+
+          const text = message.content
+            .flatMap((part) => (part.type === "text" ? [part.text] : []))
+            .join("\n")
+            .trim()
+          if (text) replies.push({ ...prompt, messageID: message.id, text })
+          break
+        }
+      }
+    }
+
     return replies
   }
 }

@@ -57,9 +57,17 @@ export function createVoiceCall(input: {
   let replyAbort: AbortController | undefined
   let utterance = 0
 
-  const unlisten = input.ctx.sdk.event.on("session.idle", (event) => {
-    if (tools.replies.sessions.includes(event.data.sessionID))
-      dispatchReply({ type: "sessions.dirty", sessionIDs: [event.data.sessionID] })
+  const dirty = (sessionID: string) => {
+    if (tools.replies.sessions.includes(sessionID)) dispatchReply({ type: "sessions.dirty", sessionIDs: [sessionID] })
+  }
+
+  const unlisten = input.ctx.sdk.event.on("session.idle", (event) => dirty(event.data.sessionID))
+
+  // The idle event above does not reliably arrive in current engines; the status
+  // event does, and idle is a status value. Listen to both so a finished reply
+  // gets fetched when it lands, not when the user next speaks.
+  const unlistenStatus = input.ctx.sdk.event.on("session.status", (event) => {
+    if (event.data.status.type === "idle") dirty(event.data.sessionID)
   })
 
   async function join(attempt: number, _viewing: VoiceViewedSession, muted: boolean) {
@@ -170,21 +178,34 @@ export function createVoiceCall(input: {
   function performReply(effect: VoiceReplyEffect) {
     if (effect.type === "fetch") {
       const abort = new AbortController()
-      const timeout = setTimeout(() => abort.abort(), effect.timeout)
+      // The fetch usually fires at admission, before the reply exists, and the
+      // idle event that should re-trigger it is unreliable — poll briefly
+      // instead of announcing a turn late (or never).
+      const timeout = setTimeout(() => abort.abort(), Math.max(effect.timeout, 45_000))
       replyAbort = abort
-      void tools
-        .history(effect.sessionID, abort.signal)
-        .then(
-          (messages) =>
-            dispatchReply({
-              type: "fetch.succeeded",
-              attempt: effect.attempt,
-              sessionID: effect.sessionID,
-              replies: tools.replies.reconcile(effect.sessionID, messages),
-            }),
-          () => dispatchReply({ type: "fetch.failed", attempt: effect.attempt, sessionID: effect.sessionID }),
-        )
-        .finally(() => clearTimeout(timeout))
+      void (async () => {
+        let found: ReturnType<typeof tools.replies.reconcile> | undefined
+
+        for (let tries = 0; tries < 24 && !abort.signal.aborted; tries++) {
+          const messages = await tools.history(effect.sessionID, abort.signal).catch(() => undefined)
+          if (!messages) break
+          found = tools.replies.reconcile(effect.sessionID, messages)
+          if (found.length > 0) break
+          await new Promise((resolve) => setTimeout(resolve, 1_500))
+        }
+
+        if (abort.signal.aborted) return
+        if (!found) {
+          dispatchReply({ type: "fetch.failed", attempt: effect.attempt, sessionID: effect.sessionID })
+          return
+        }
+        dispatchReply({
+          type: "fetch.succeeded",
+          attempt: effect.attempt,
+          sessionID: effect.sessionID,
+          replies: found,
+        })
+      })().finally(() => clearTimeout(timeout))
       return
     }
 
@@ -221,7 +242,14 @@ export function createVoiceCall(input: {
     const reply = effect.reply
     utterance += 1
     input.dispatch({ type: "caption.updated", attempt: connection.attempt, utterance, speaker: "assistant", text: reply.text })
-    const spoken = reply.text.replace(/```[\s\S]*?```/g, "").split(/\n\s*\n/)[0]?.trim().slice(0, 800)
+    // Speak the whole reply, not its first paragraph: strip code fences, link
+    // URLs, and markdown symbols, then cap generously instead of at 800 chars.
+    const spoken = reply.text
+      .replace(/```[\s\S]*?```/g, "")
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+      .replace(/[*_`#>|]/g, "")
+      .trim()
+      .slice(0, 6000)
     if (spoken) {
       const mode = input.replyMode()
       if (mode === "kokoro") {
@@ -284,6 +312,7 @@ export function createVoiceCall(input: {
     },
     dispose() {
       unlisten()
+      unlistenStatus()
       const released = release()
       dispatchReply({ type: "disposed" })
       return released

@@ -130,7 +130,7 @@ async function serve(request: Request, rendererRoot: string) {
       })
     }
 
-    return addDocumentPolicy(response, file)
+    return addIsolationHeaders(response, file)
   } catch (error) {
     report("error", "fetch error", { url: request.url, file, error: error instanceof Error ? error : String(error) })
 
@@ -138,9 +138,21 @@ async function serve(request: Request, rendererRoot: string) {
   }
 }
 
-function addDocumentPolicy(response: Response, file: string) {
-  if (!file.toLowerCase().endsWith(".html")) return response
+function addIsolationHeaders(response: Response, file: string) {
+  // Cross-origin isolation on every response (document, worker scripts, wasm):
+  // the threaded-WASM speech engines transfer SharedArrayBuffers to pthread
+  // workers, which Chromium only allows in an isolated context — without these
+  // headers the transfer throws DataCloneError and Moonshine can never load.
+  // `credentialless` (not require-corp) keeps the local engine API and model
+  // CDNs working without CORP headers while still isolating the renderer.
   const headers = new Headers(response.headers)
+  headers.set("Cross-Origin-Opener-Policy", "same-origin")
+  headers.set("Cross-Origin-Embedder-Policy", "credentialless")
+
+  if (!file.toLowerCase().endsWith(".html")) {
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+  }
+
   headers.set(documentPolicyHeader, jsCallStacksDocumentPolicy)
 
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers })

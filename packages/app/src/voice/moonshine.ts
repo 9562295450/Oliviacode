@@ -89,22 +89,24 @@ export function createMoonshineVoice() {
       case "event": {
         const listener = listeners.get(message.streamId)
         if (!listener) return
-        const line = message.line as never
+        // Call listeners destructure an event object ({ line }); pass that shape,
+        // not the bare line — a bare line destructures to undefined and throws.
+        const event = { line: message.line } as never
         switch (message.name) {
           case "onLineStarted":
-            listener.onLineStarted?.(line)
+            listener.onLineStarted?.(event)
             return
           case "onLineUpdated":
-            listener.onLineUpdated?.(line)
+            listener.onLineUpdated?.(event)
             return
           case "onLineTextChanged":
-            listener.onLineTextChanged?.(line)
+            listener.onLineTextChanged?.(event)
             return
           case "onLineSpeakersChanged":
-            listener.onLineSpeakersChanged?.(line)
+            listener.onLineSpeakersChanged?.(event)
             return
           case "onLineCompleted":
-            listener.onLineCompleted?.(line)
+            listener.onLineCompleted?.(event)
             return
           default:
             return
