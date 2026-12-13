@@ -13,6 +13,37 @@ export type Platform = {
   readonly externalInstall?: (url: string) => Effect.Effect<void, unknown>
 }
 
+/**
+ * Whether a feed version is strictly newer than the running build.
+ *
+ * Platform checks are not trusted on this: electron-updater's channel setter
+ * forces `allowDowngrade` on while loading the feed config, so a build ahead
+ * of the feed (a local 2.2.21 against a 2.2.20 release) was offered its own
+ * downgrade as an update and downloaded it. The machine refuses anything
+ * that is not newer, whatever the platform reported.
+ */
+export function compareVersions(candidate: string, current: string): number {
+  const parts = (value: string) =>
+    value
+      .split(/[-+]/)[0]
+      .split(".")
+      .map((part) => Number.parseInt(part, 10) || 0)
+  const next = parts(candidate)
+  const installed = parts(current)
+
+  for (let index = 0; index < Math.max(next.length, installed.length); index++) {
+    const a = next[index] ?? 0
+    const b = installed[index] ?? 0
+    if (a !== b) return a > b ? 1 : -1
+  }
+
+  return 0
+}
+
+export function isNewerVersion(candidate: string, current: string): boolean {
+  return compareVersions(candidate, current) > 0
+}
+
 export type Dependencies = {
   readonly currentVersion: string
   readonly platform?: Platform
@@ -759,7 +790,14 @@ function externalSettled(
 
 // What a fresh check found when no staged update is kept.
 function discovered(state: Active, target: UpdateTarget | undefined, checkWaiters: readonly number[]) {
-  if (!target || (target.mode === "restart" && target.version === state.currentVersion))
+  // Strictly older is never an update in either mode. Equal is not one for a
+  // restart target, but an external offer at the running version is the beta ->
+  // stable channel switch, which stays available on purpose.
+  if (
+    !target ||
+    compareVersions(target.version, state.currentVersion) < 0 ||
+    (target.mode === "restart" && !isNewerVersion(target.version, state.currentVersion))
+  )
     return withChecks({ ...meta(state), status: "up-to-date" }, checkWaiters, [{ type: "persistence.clear" }])
 
   if (target.mode === "external")

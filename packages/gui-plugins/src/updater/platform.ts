@@ -3,7 +3,7 @@ import { promisify } from "node:util"
 import { app, autoUpdater } from "electron"
 import pkg from "electron-updater"
 import { Effect } from "effect"
-import type { Platform } from "./machine"
+import { isNewerVersion, type Platform } from "./machine"
 
 const updateClient = pkg.autoUpdater
 
@@ -25,7 +25,9 @@ export const make = Effect.fn("Updater.platform")(function* (channel: string) {
   updateClient.channel = "latest"
   updateClient.requestHeaders = { "User-Agent": userAgent }
   updateClient.allowPrerelease = false
-  updateClient.allowDowngrade = true
+  // The channel setter above forces this back on; the machine also refuses any
+  // version that is not newer, so a build ahead of the feed never downgrades.
+  updateClient.allowDowngrade = false
   updateClient.autoDownload = false
   updateClient.autoInstallOnAppQuit = process.platform === "darwin"
   yield* Effect.logInfo("auto updater configured", {
@@ -41,6 +43,15 @@ export const make = Effect.fn("Updater.platform")(function* (channel: string) {
         const result = await updateClient.checkForUpdates()
 
         if (!result?.isUpdateAvailable) return undefined
+        if (!isNewerVersion(result.updateInfo.version, app.getVersion())) {
+          runFork(
+            Effect.logInfo("ignoring feed version that is not newer than this build", {
+              feed: result.updateInfo.version,
+              current: app.getVersion(),
+            }),
+          )
+          return undefined
+        }
         const files = result.updateInfo.files
         // electron-updater picks the installer whose name contains process.arch, which emulation on Windows ARM64
         // reports as x64. downloadUpdate() reads this same list, so keeping only the ARM64 installer moves the install

@@ -3,6 +3,7 @@ import { Effect, Exit, Scope } from "effect"
 import type { UpdaterState } from "@opencode/plugin/gui/updater"
 import {
   initUpdaterMachine,
+  isNewerVersion,
   make,
   toUpdaterState,
   transitionUpdater,
@@ -375,6 +376,24 @@ describe("updater", () => {
     await expect(app.install()).rejects.toThrow("External installer is unavailable")
     expect(app.calls).toEqual(["check", "check"])
     expect(app.state()).toEqual({ status: "up-to-date" })
+  })
+
+  test("a feed older than this build is up-to-date, never a downgrade download", async () => {
+    const app = await setup({ currentVersion: "2.2.21", checks: ["2.2.20"] })
+    await app.start()
+
+    expect(app.calls).toEqual(["check"])
+    expect(app.state()).toEqual({ status: "up-to-date" })
+    expect(app.getReady()).toBeUndefined()
+  })
+
+  test("version comparison is numeric per component and strict", () => {
+    expect(isNewerVersion("2.2.21", "2.2.20")).toBeTrue()
+    expect(isNewerVersion("2.2.20", "2.2.21")).toBeFalse()
+    expect(isNewerVersion("2.2.21", "2.2.21")).toBeFalse()
+    expect(isNewerVersion("2.3.0", "2.2.21")).toBeTrue()
+    expect(isNewerVersion("2.2.9", "2.2.21")).toBeFalse()
+    expect(isNewerVersion("2.2.21-beta.1", "2.2.20")).toBeTrue()
   })
 
   test("closing the updater settles every caller still waiting", async () => {
