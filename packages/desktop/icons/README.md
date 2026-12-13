@@ -7,9 +7,8 @@ anything edited directly in `resources/icons` is overwritten.
 ## Regenerating
 
 The whole set — `icon.ico`, `icon.icns`, the flat PNGs and the Windows Store
-logos — is drawn from one geometry in `tools/pack-icons.ps1`
-(`C:\Users\MARL\AppData\Local\Temp\oliviacode-dev\pack-icons.ps1` on the build
-machine) and written to all three channel folders at once:
+logos — is drawn from one geometry in `tools/pack-icons.ps1` on the build
+machine and written to all three channel folders at once:
 
 ```
 powershell -ExecutionPolicy Bypass -File pack-icons.ps1
