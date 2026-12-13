@@ -1,6 +1,6 @@
 import { TextField } from "@opencode/ui/text-field"
 import type { captureException } from "@sentry/solid"
-import { Logo } from "@opencode/ui/logo"
+import { OwlMark } from "@/shell/olivia/owl"
 import { Button } from "@opencode/ui/button"
 import { Component, createEffect, createSignal, on, onCleanup, onMount, Show, untrack } from "solid-js"
 import { Predicate } from "effect"
@@ -406,7 +406,10 @@ export const ErrorPage: Component<ErrorPageProps> = (props) => {
       data-tauri-drag-region
     >
       <div class="w-full max-w-3xl flex flex-col items-center justify-center gap-6 sm:gap-8 my-auto">
-        <Logo class="w-48 sm:w-58.5 opacity-12 shrink-0" />
+        <div class="flex flex-col items-center gap-3 opacity-70 shrink-0">
+          <OwlMark size={54} />
+          <span class="text-sm font-semibold tracking-[0.34em] text-text-strong">{BRAND.name}</span>
+        </div>
         <div class="flex flex-col items-center gap-2 text-center">
           <h1 class="text-lg font-medium text-text-strong">
             {language.t(status() ? "error.page.title.status" : "error.page.title")}
