@@ -25,6 +25,11 @@ declare module "*.mp4" {
   export default src
 }
 
+declare module "*.wasm?url" {
+  const src: string
+  export default src
+}
+
 export declare module "solid-js" {
   namespace JSX {
     interface Directives {

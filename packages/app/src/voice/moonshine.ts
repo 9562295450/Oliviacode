@@ -1,7 +1,5 @@
 import { createSignal, onCleanup } from "solid-js"
-import { ModelArch, SttWorkerHost, type TranscriptEventListener } from "@moonshine-ai/moonshine-wasm"
-
-const TRANSCRIBER_ID = "oliviacode-moonshine-small-en"
+import type { TranscriptEventListener } from "@moonshine-ai/moonshine-wasm"
 
 export type MoonshineState =
   | { status: "idle" }
@@ -14,82 +12,187 @@ export type MoonshineStream = {
   close(): Promise<void>
 }
 
-/** Keeps Moonshine's model and inference worker outside the UI thread. */
+type WorkerMessage =
+  | { type: "progress"; attempt: number; progress: number }
+  | { type: "loaded"; attempt: number }
+  | { type: "failed"; attempt: number; message: string }
+  | { type: "created"; streamId: string }
+  | { type: "event"; streamId: string; name: string; line: unknown }
+  | { type: "errorEvent"; streamId: string; message: string }
+
+/**
+ * No progress and no readiness inside this window means the load is wedged
+ * (a dead worker, a stalled socket) — fail it so the setup panel can retry
+ * from a clean worker instead of sitting at 0% forever. Any progress
+ * restarts the window: a slow download is not a stuck one.
+ */
+const LOAD_TIMEOUT_MS = 120_000
+
+/**
+ * Host for our own Moonshine worker (see moonshine.worker.ts for why the
+ * package's SttWorkerHost cannot be used in the packaged renderer).
+ */
 export function createMoonshineVoice() {
   const [state, setState] = createSignal<MoonshineState>({ status: "idle" })
-  let host: SttWorkerHost | undefined
+  let worker: Worker | undefined
   let attempt = 0
+  let loadTimer: ReturnType<typeof setTimeout> | undefined
+  const listeners = new Map<string, TranscriptEventListener>()
+  const pendingStreams = new Map<string, { resolve: () => void; reject: (error: Error) => void }>()
 
-  onCleanup(() => {
-    attempt += 1
-    host?.close()
-    host = undefined
-  })
+  const clearLoadTimer = () => {
+    if (loadTimer) clearTimeout(loadTimer)
+    loadTimer = undefined
+  }
+
+  const failLoad = (current: number) => {
+    if (attempt !== current) return
+    clearLoadTimer()
+    worker?.terminate()
+    worker = undefined
+    setState({ status: "failed", attempt: current })
+  }
+
+  const armLoadTimer = (current: number) => {
+    clearLoadTimer()
+    loadTimer = setTimeout(() => failLoad(current), LOAD_TIMEOUT_MS)
+  }
+
+  const receive = (event: MessageEvent<WorkerMessage>) => {
+    const message = event.data
+
+    switch (message.type) {
+      case "progress": {
+        const currentState = state()
+        if (currentState.status !== "loading" || currentState.attempt !== message.attempt) return
+        armLoadTimer(message.attempt)
+        setState({ ...currentState, progress: Math.max(currentState.progress, Math.min(1, message.progress)) })
+        return
+      }
+      case "loaded": {
+        if (attempt !== message.attempt) return
+        clearLoadTimer()
+        setState({ status: "ready", attempt: message.attempt })
+        return
+      }
+      case "failed": {
+        failLoad(message.attempt)
+        return
+      }
+      case "created": {
+        const pending = pendingStreams.get(message.streamId)
+        if (!pending) return
+        pendingStreams.delete(message.streamId)
+        pending.resolve()
+        return
+      }
+      case "event": {
+        const listener = listeners.get(message.streamId)
+        if (!listener) return
+        const line = message.line as never
+        switch (message.name) {
+          case "onLineStarted":
+            listener.onLineStarted?.(line)
+            return
+          case "onLineUpdated":
+            listener.onLineUpdated?.(line)
+            return
+          case "onLineTextChanged":
+            listener.onLineTextChanged?.(line)
+            return
+          case "onLineSpeakersChanged":
+            listener.onLineSpeakersChanged?.(line)
+            return
+          case "onLineCompleted":
+            listener.onLineCompleted?.(line)
+            return
+          default:
+            return
+        }
+      }
+      case "errorEvent": {
+        listeners.get(message.streamId)?.onError?.({ error: new Error(message.message) })
+        const pending = pendingStreams.get(message.streamId)
+        if (pending) {
+          pendingStreams.delete(message.streamId)
+          pending.reject(new Error(message.message))
+        }
+        return
+      }
+    }
+  }
+
+  const startWorker = () => {
+    worker ??= new Worker(new URL("./moonshine.worker.ts", import.meta.url), { type: "module" })
+    worker.onmessage = receive
+    worker.onerror = () => {
+      const current = state()
+      if (current.status === "loading") failLoad(current.attempt)
+    }
+    return worker
+  }
 
   const load = () => {
     if (state().status === "loading" || state().status === "ready") return
 
     const current = ++attempt
     setState({ status: "loading", attempt: current, progress: 0 })
-    let worker: SttWorkerHost
-    try {
-      worker = host ?? new SttWorkerHost()
-      host = worker
-    } catch {
-      setState({ status: "failed", attempt: current })
-      return
-    }
-    worker.onProgress = (_id, loaded, total) => {
-      const currentState = state()
-      if (currentState.status !== "loading" || currentState.attempt !== current || !total) return
-      setState({ ...currentState, progress: Math.max(currentState.progress, Math.min(1, loaded / total)) })
-    }
-
-    void worker
-      .loadTranscriber({
-        transcriberId: TRANSCRIBER_ID,
-        modelArch: ModelArch.SmallStreaming,
-        source: { kind: "catalog", language: "en" },
-      })
-      .then(() => {
-        if (attempt === current) setState({ status: "ready", attempt: current })
-      })
-      .catch(() => {
-        if (attempt === current) setState({ status: "failed", attempt: current })
-      })
+    armLoadTimer(current)
+    startWorker().postMessage({ type: "load", attempt: current })
   }
 
   const cancel = () => {
     if (state().status !== "loading") return
     attempt += 1
-    host?.close()
-    host = undefined
+    clearLoadTimer()
+    worker?.terminate()
+    worker = undefined
+    for (const pending of pendingStreams.values()) pending.reject(new Error("Moonshine load cancelled."))
+    pendingStreams.clear()
     setState({ status: "idle" })
   }
 
+  onCleanup(() => {
+    attempt += 1
+    clearLoadTimer()
+    worker?.terminate()
+    worker = undefined
+    listeners.clear()
+    pendingStreams.clear()
+  })
+
   const createStream = async (streamId: string, listener: TranscriptEventListener): Promise<MoonshineStream> => {
-    const worker = host
     if (!worker || state().status !== "ready") throw new Error("Moonshine is not ready.")
 
-    await worker.createStream(TRANSCRIBER_ID, streamId, { updateInterval: 0.5, priority: 1 })
-    worker.setListener(streamId, listener)
-    try {
-      await worker.start(streamId)
-    } catch (error) {
-      await worker.closeStream(streamId).catch(() => undefined)
+    listeners.set(streamId, listener)
+    const active = worker
+    await new Promise<void>((resolve, reject) => {
+      pendingStreams.set(streamId, { resolve, reject })
+      active.postMessage({ type: "createStream", streamId })
+    }).catch((error: unknown) => {
+      listeners.delete(streamId)
       throw error
-    }
+    })
 
     let closed = false
     return {
       addAudio(audio, sampleRate) {
-        if (!closed && host === worker) worker.addAudio(streamId, audio, sampleRate)
+        if (!closed && worker === active) {
+          active.postMessage({
+            type: "audio",
+            streamId,
+            samples: audio.buffer.slice(audio.byteOffset, audio.byteOffset + audio.byteLength),
+            sampleRate,
+          })
+        }
       },
       async close() {
         if (closed) return
         closed = true
-        await worker.stop(streamId).catch(() => undefined)
-        await worker.closeStream(streamId).catch(() => undefined)
+        listeners.delete(streamId)
+        if (worker !== active) return
+        active.postMessage({ type: "stop", streamId })
+        active.postMessage({ type: "closeStream", streamId })
       },
     }
   }
