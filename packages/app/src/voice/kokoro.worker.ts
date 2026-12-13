@@ -31,7 +31,11 @@ const worker = globalThis as unknown as {
 let tts: TextToSpeech | undefined
 let synthesis = Promise.resolve()
 
-async function make(attempt: number): Promise<TextToSpeech> {
+async function make(attempt: number, onFirstProgress?: () => void): Promise<TextToSpeech> {
+  const report = (fraction: number) => {
+    onFirstProgress?.()
+    worker.postMessage({ type: "progress", attempt, progress: fraction } satisfies Response)
+  }
   const mod = await loadMoonshineModule({
     locateFile: (path) => (path.endsWith(".wasm") ? wasmUrl : path),
   })
@@ -39,16 +43,8 @@ async function make(attempt: number): Promise<TextToSpeech> {
     .language("en_us")
     .voice("kokoro_af_heart")
     .useModule(mod)
-    .useDownloader(
-      new ProgressDownloader({
-        onProgress: (fraction) => {
-          worker.postMessage({ type: "progress", attempt, progress: fraction } satisfies Response)
-        },
-      }),
-    )
-    .onProgress((fraction) => {
-      worker.postMessage({ type: "progress", attempt, progress: fraction } satisfies Response)
-    })
+    .useDownloader(new ProgressDownloader({ onProgress: report }))
+    .onProgress(report)
   await engine.load()
   // Warm-up synthesis: create the sessions now (setup), not inside the first reply.
   try {
@@ -63,14 +59,23 @@ worker.addEventListener("message", (event: MessageEvent<Request>) => {
   const request = event.data
 
   if (request.type === "load") {
-    // Bound the whole make (module init, downloads, construct, warm-up): a wedged
-    // worker pool otherwise holds the panel at its last percentage forever.
+    // Bound only the silent init phase (module load + pthread pool): the first
+    // download progress disarms it, because a slow-but-progressing download is
+    // governed by the downloader's stall deadline, not a total timeout.
     const LOAD_TIMEOUT_MS = 90_000
     let timer: ReturnType<typeof setTimeout> | undefined
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error("Kokoro load timed out")), LOAD_TIMEOUT_MS)
-    })
-    void Promise.race([make(request.attempt), timeout]).then(
+    const downloading = { current: false }
+    const originalMake = make
+    const timedMake = Promise.race([
+      originalMake(request.attempt, () => {
+        downloading.current = true
+        if (timer) clearTimeout(timer)
+      }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Kokoro load timed out")), LOAD_TIMEOUT_MS)
+      }),
+    ])
+    void timedMake.then(
       (engine) => {
         tts = engine
         worker.postMessage({ type: "loaded", attempt: request.attempt } satisfies Response)

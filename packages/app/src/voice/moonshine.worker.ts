@@ -77,12 +77,23 @@ async function load(attempt: number) {
 
   const heartbeat = setInterval(() => post({ type: "progress", attempt, progress: 0 }), HEARTBEAT_MS)
 
+  // The timeout guards only the silent init phase (wasm load + pthread pool).
+  // The first byte of model download disarms it: a slow-but-progressing
+  // download is governed by the downloader's stall deadline instead, and
+  // racing the whole load against 90s killed healthy slow downloads at ~11%.
+  let initTimer: ReturnType<typeof setTimeout> | undefined
+  let downloading = false
+
   const attemptLoad = () =>
     Transcriber.load({
       language: "en",
       modelArch: ModelArch.SmallStreaming,
       downloader: new ProgressDownloader({
         onProgress: (loaded, total) => {
+          if (!downloading) {
+            downloading = true
+            if (initTimer) clearTimeout(initTimer)
+          }
           if (total) post({ type: "progress", attempt, progress: Math.min(1, loaded / total) })
         },
       }),
@@ -93,9 +104,8 @@ async function load(attempt: number) {
     })
 
   const withTimeout = async () => {
-    let timer: ReturnType<typeof setTimeout> | undefined
     const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(
+      initTimer = setTimeout(
         () => reject(new Error("Speech engine failed to start (worker pool did not respond). Try again.")),
         INIT_TIMEOUT_MS,
       )
@@ -103,7 +113,8 @@ async function load(attempt: number) {
     try {
       return await Promise.race([attemptLoad(), timeout])
     } finally {
-      if (timer) clearTimeout(timer)
+      if (initTimer) clearTimeout(initTimer)
+      initTimer = undefined
     }
   }
 

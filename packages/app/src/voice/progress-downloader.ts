@@ -17,8 +17,8 @@ import { AssetDownloader } from "@moonshine-ai/moonshine-wasm"
  * byte zero forever. Each file also gets one retry for transient failures
  * (network reset, stall, HTTP 5xx/429) before giving up.
  */
-const STALL_MS = 30_000
-const MAX_ATTEMPTS = 2
+const STALL_MS = 60_000
+const MAX_ATTEMPTS = 3
 const RETRY_DELAY_MS = 1_000
 
 class StallError extends Error {}
