@@ -42,7 +42,9 @@
   text-indent: 0.22em;
   white-space: nowrap;
   color: transparent;
-  -webkit-text-stroke: 1px rgba(255, 255, 255, 0.34);
+  /* The boot background follows the stored theme, light or dark: the outline must
+     invert with it or the wordmark vanishes on a light first launch. */
+  -webkit-text-stroke: 1px light-dark(rgba(27, 20, 64, 0.42), rgba(255, 255, 255, 0.34));
 }
 
 [data-component="first-launch-splash"] .first-launch-brand-rule {
