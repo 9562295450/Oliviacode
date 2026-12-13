@@ -47,7 +47,9 @@ export const preferApplicationEnvironment = Effect.gen(function* () {
   const shell = process.platform === "win32" ? null : getUserShell()
   const shellEnv = shell ? yield* loadShellEnv(shell) : null
   yield* Effect.sync(() => {
-    if (!shellEnv?.XDG_STATE_HOME) delete process.env.XDG_STATE_HOME
+    // A test root's explicit state home must survive this: deleting it pointed a
+    // parallel test build at the live profile's engine state, service port included.
+    if (!shellEnv?.XDG_STATE_HOME && !process.env.OPENCODE_DESKTOP_TEST_ROOT) delete process.env.XDG_STATE_HOME
     Object.assign(process.env, {
       ...shellEnv,
       OPENCODE_EXPERIMENTAL_ICON_DISCOVERY: "true",
@@ -67,7 +69,20 @@ export const preferApplicationEnvironment = Effect.gen(function* () {
  * and are left alone.
  */
 export const isolateEngineEnvironment = Effect.sync(() => {
-  if (process.env.OPENCODE_TEST_ONBOARDING === "1" || process.env.OPENCODE_DESKTOP_TEST_ROOT) return
+  if (process.env.OPENCODE_TEST_ONBOARDING === "1") return
+
+  // A test build gets its own engine roots under its test root, so it can run beside
+  // the installed app: separate state means a separate managed-service port instead
+  // of the live profile's. Roots the caller already set explicitly always win.
+  const testRoot = process.env.OPENCODE_DESKTOP_TEST_ROOT
+  if (testRoot) {
+    const root = path.join(testRoot, "engine")
+    process.env.XDG_DATA_HOME ??= path.join(root, "data")
+    process.env.XDG_CONFIG_HOME ??= path.join(root, "config")
+    process.env.XDG_CACHE_HOME ??= path.join(root, "cache")
+    process.env.XDG_STATE_HOME ??= path.join(root, "state")
+    return process.env.XDG_CONFIG_HOME
+  }
 
   const root = path.join(app.getPath("userData"), "engine")
 
