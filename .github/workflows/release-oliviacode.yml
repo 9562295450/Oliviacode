@@ -1,0 +1,71 @@
+name: Release Oliviacode (GitHub)
+
+# Fork release path, separate from upstream's opencode.ai pipeline (release.yml).
+# Push a semver tag (v2.2.21) and this builds the Windows installer, then publishes
+# a GitHub Release carrying everything electron-updater's generic provider reads
+# from https://github.com/9562295450/Oliviacode/releases/latest/download :
+#   Oliviacode-Setup-<version>.exe (+ .blockmap for differential downloads)
+#   latest.yml (version, sha512, releaseDate — written by script/pack.ts)
+# The release must stay non-draft and non-prerelease: /latest/download only
+# resolves the newest full release, and a draft feed 404s into every install.
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Build desktop (prod, pinned engine)
+        working-directory: packages/desktop
+        shell: bash
+        env:
+          OPENCODE_CHANNEL: prod
+          # The bundled engine pin for this release line; bump with the engine pin in
+          # packages/desktop/script/utils.ts (CLI_VERSION note) when it moves.
+          OLIVIACODE_CLI_VERSION: "2.3.0"
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          export OPENCODE_VERSION="$VERSION"
+          bun run build
+
+      - name: Pack unpacked app
+        working-directory: packages/desktop
+        shell: bash
+        env:
+          OPENCODE_CHANNEL: prod
+        run: bun run pack
+
+      - name: Wrap branded NSIS installer
+        working-directory: packages/desktop
+        shell: bash
+        env:
+          OPENCODE_CHANNEL: prod
+          OPENCODE_DESKTOP_APP: ${{ github.workspace }}/dist/desktop/app
+        run: bun run pack
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          files: |
+            dist/desktop/Oliviacode-Setup-*.exe
+            dist/desktop/Oliviacode-Setup-*.exe.blockmap
+            dist/desktop/latest.yml
+            dist/desktop/SHA256SUMS.txt

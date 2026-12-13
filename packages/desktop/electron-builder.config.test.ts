@@ -139,14 +139,22 @@ test("shared packaging defaults", async () => {
   ])
 })
 
-test("writes no update feed without a configured repository", () => {
+test("update feed defaults to this repo's releases; a malformed override stays silent", () => {
   const previous = process.env.OLIVIACODE_UPDATE_REPO
 
   try {
-    for (const value of [undefined, "9562295450", "https://github.com/9562295450/Oliviacode"]) {
-      if (value === undefined) delete process.env.OLIVIACODE_UPDATE_REPO
-      else process.env.OLIVIACODE_UPDATE_REPO = value
-      // A fresh clone, or a fork that has not set the variable, must never call an update server.
+    // Unset: the homepage repository is the feed — release builds that forget the
+    // env var must still ship an updater that points at this project's releases.
+    delete process.env.OLIVIACODE_UPDATE_REPO
+    expect(getConfig().publish).toEqual({
+      provider: "generic",
+      url: "https://github.com/9562295450/Oliviacode/releases/latest/download",
+      channel: "latest",
+    })
+
+    // Explicitly malformed: no feed rather than a guessed one.
+    for (const value of ["9562295450", "https://github.com/9562295450/Oliviacode"]) {
+      process.env.OLIVIACODE_UPDATE_REPO = value
       expect(getConfig().publish).toBeNull()
     }
   } finally {

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import { copyFile, readdir, stat } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -45,11 +46,24 @@ const APP_IDS = {
   prod: "ai.oliviacode.desktop",
 } as const
 
-// Auto-update is opt-in and can only ever read this project's own releases.
-// Unset, `publish` is null, `pack.ts` writes no app-update.yml, and electron-updater
-// stays quiet — a fresh clone never contacts any update server.
+// Auto-update reads this project's own GitHub releases and nothing else.
+// The env override wins; an explicitly malformed override stays silent (null)
+// rather than guessing. Unset falls back to the repository named in this
+// package's homepage — the failure this fixes: release builds that never set
+// the variable shipped with no feed at all, so updaters stayed "unsupported"
+// forever and users had to reinstall by hand.
+function homepageRepo(): string | undefined {
+  try {
+    const pkg = JSON.parse(readFileSync(path.join(packageDir, "package.json"), "utf8")) as { homepage?: string }
+    return /github\.com\/([\w.-]+\/[\w.-]+)/.exec(pkg.homepage ?? "")?.[1]
+  } catch {
+    return undefined
+  }
+}
+
 function resolvePublish(): Configuration["publish"] {
-  const repo = process.env.OLIVIACODE_UPDATE_REPO?.trim()
+  const override = process.env.OLIVIACODE_UPDATE_REPO?.trim()
+  const repo = override ?? homepageRepo()
 
   if (!repo || !/^[\w.-]+\/[\w.-]+$/.test(repo)) return null
 
