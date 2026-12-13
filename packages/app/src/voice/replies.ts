@@ -68,22 +68,30 @@ export class ReplyWatch {
 
     if (replies.length === 0) {
       // Fallback for shape drift: strict idle-boundary matching can find nothing
-      // when prompt-id registration or the idle outcome shape moves. Announce
-      // the latest completed assistant reply newer than the last user message,
-      // attributed to the newest pending voice prompt; `delivered` (recorded
-      // when the reply is heard) keeps it from repeating.
-      const pending = [...this.prompts.values()].filter((prompt) => prompt.sessionID === sessionID)
-      const prompt = pending.at(-1)
-      if (prompt) {
-        let lastUserIndex = -1
-        messages.forEach((message, index) => {
-          if (message.type === "user" || message.type === "synthetic") lastUserIndex = index
-        })
+      // when prompt-id registration or the idle outcome shape moves. Guarded so
+      // it can never donate another request's answer or announce a reply the
+      // engine itself settled as failed/interrupted: the last user message must
+      // be the voice prompt itself, and an idle boundary must follow the reply.
+      let lastUserIndex = -1
+      messages.forEach((message, index) => {
+        if (message.type === "user" || message.type === "synthetic") lastUserIndex = index
+      })
+      const lastUser = lastUserIndex >= 0 ? messages[lastUserIndex] : undefined
+      const prompt = lastUser ? this.prompts.get(lastUser.id) : undefined
 
+      if (prompt?.sessionID === sessionID) {
         for (let index = messages.length - 1; index > lastUserIndex; index--) {
           const message = messages[index]
           if (!message || message.type !== "assistant" || !message.time.completed || message.error) continue
           if (this.delivered.has(`${sessionID}:${message.id}`)) break
+
+          const settled = messages
+            .slice(index + 1)
+            .some(
+              (later) =>
+                later.type === "idle" && later.outcome !== "interrupted" && later.outcome !== "failed",
+            )
+          if (!settled) break
 
           const text = message.content
             .flatMap((part) => (part.type === "text" ? [part.text] : []))

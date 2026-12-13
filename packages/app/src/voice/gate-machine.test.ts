@@ -32,7 +32,11 @@ test("a held reply caps agent chatter but never interrupts the user", () => {
     tick(60_000, true, false),
   )
 
-  expect(voiceGateDelay(user, 60_000)).toBe(900)
+  // Field evidence overrides the old never-interrupt contract: a mic RMS reading
+  // stuck over threshold (echo/noise) held announcements one turn behind forever,
+  // because the cap check below was unreachable. Past the cap the held reply
+  // announces anyway — the user's speech is still transcribed throughout.
+  expect(voiceGateDelay(user, 60_000)).toBe(0)
 
   const done = transitionVoiceGate(user, tick(60_000, false, false))
   expect(voiceGateDelay(done, 61_499)).toBe(1)

@@ -67,37 +67,59 @@ function queuePasses() {
 }
 
 /** Module init spawns the wasm pthread pool; if a pool worker never answers, this is the only way out. */
-const INIT_TIMEOUT_MS = 45_000
+const INIT_TIMEOUT_MS = 90_000
+/** Re-arms the host's 120s no-progress timer so a slow-but-alive init on a weak laptop is not killed as wedged. */
+const HEARTBEAT_MS = 10_000
 
 async function load(attempt: number) {
   transcriber?.close()
   transcriber = undefined
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error("Speech engine failed to start (worker pool did not respond). Try again.")),
-      INIT_TIMEOUT_MS,
-    )
-  })
-  try {
-    transcriber = await Promise.race([
-      Transcriber.load({
-        language: "en",
-        modelArch: ModelArch.SmallStreaming,
-        downloader: new ProgressDownloader({
-          onProgress: (loaded, total) => {
-            if (total) post({ type: "progress", attempt, progress: Math.min(1, loaded / total) })
-          },
-        }),
-        moduleOptions: {
-          // The wasm binary is a bundled asset; everything else resolves normally.
-          locateFile: (path) => (path.endsWith(".wasm") ? wasmUrl : path),
+
+  const heartbeat = setInterval(() => post({ type: "progress", attempt, progress: 0 }), HEARTBEAT_MS)
+
+  const attemptLoad = () =>
+    Transcriber.load({
+      language: "en",
+      modelArch: ModelArch.SmallStreaming,
+      downloader: new ProgressDownloader({
+        onProgress: (loaded, total) => {
+          if (total) post({ type: "progress", attempt, progress: Math.min(1, loaded / total) })
         },
       }),
-      timeout,
-    ])
+      moduleOptions: {
+        // The wasm binary is a bundled asset; everything else resolves normally.
+        locateFile: (path) => (path.endsWith(".wasm") ? wasmUrl : path),
+      },
+    })
+
+  const withTimeout = async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("Speech engine failed to start (worker pool did not respond). Try again.")),
+        INIT_TIMEOUT_MS,
+      )
+    })
+    try {
+      return await Promise.race([attemptLoad(), timeout])
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+  }
+
+  try {
+    try {
+      transcriber = await withTimeout()
+    } catch (error) {
+      // A cache entry kept from an older build can mismatch the manifest size
+      // forever (hits skip the network). Evict the model cache and retry once
+      // instead of failing every prepare the same way.
+      if (!(error instanceof Error) || !/size mismatch/i.test(error.message) || typeof caches === "undefined") throw error
+      await caches.delete("moonshine-models-v1").catch(() => false)
+      transcriber = await withTimeout()
+    }
   } finally {
-    if (timer) clearTimeout(timer)
+    clearInterval(heartbeat)
   }
   post({ type: "loaded", attempt })
 }
