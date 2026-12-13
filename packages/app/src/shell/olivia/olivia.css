@@ -1856,4 +1856,213 @@
   animation: none;
 }
 
+/* ═══════════════════════════════════════════════════════════════════════════
+   CORE REDESIGN — the four lanes stop being edge-to-edge columns and become
+   floating glass surfaces with air between them. This replaces the frame's
+   geometry, not its chrome: margins, radii, and tile cards where hairline
+   dividers used to be.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+[data-slot="olivia-shell"] {
+  --olivia-rail-w: 60px;
+  --olivia-queue-w: 264px;
+  --olivia-inspector-w: 284px;
+}
+
+/* Stronger aurora: weather you can see, still never behind text contrast. */
+[data-slot="olivia-shell"]::before {
+  background:
+    radial-gradient(ellipse 46% 38% at 12% -6%, color-mix(in srgb, var(--owl-violet) 19%, transparent), transparent 70%),
+    radial-gradient(ellipse 40% 34% at 88% 4%, color-mix(in srgb, var(--owl-aurora-cyan) 12%, transparent), transparent 70%),
+    radial-gradient(ellipse 52% 40% at 78% 104%, color-mix(in srgb, var(--owl-aurora-magenta) 12%, transparent), transparent 70%),
+    radial-gradient(ellipse 34% 30% at 4% 96%, color-mix(in srgb, var(--owl-violet) 14%, transparent), transparent 70%);
+}
+
+/* Air between lanes. */
+[data-slot="olivia-shell"] > div.flex.flex-row {
+  gap: 10px;
+  padding-inline-end: 2px;
+}
+
+/* Lane A: the rail is now a floating dock pill. */
+[data-slot="olivia-rail"] {
+  width: var(--olivia-rail-w);
+  margin-block: 10px;
+  margin-inline-start: 10px;
+  padding: 10px 0 12px;
+  border: 1px solid color-mix(in srgb, var(--owl-violet) 20%, var(--v2-border-border-muted));
+  border-radius: 22px;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--owl-violet) 10%, transparent), transparent 42%),
+    color-mix(in srgb, var(--v2-background-bg-layer-01) 78%, transparent);
+  backdrop-filter: blur(18px) saturate(1.4);
+  box-shadow: 0 18px 44px rgb(0 0 0 / 0.38), inset 0 1px 0 rgb(255 255 255 / 0.05);
+}
+[data-slot="olivia-shell"] > div.flex.flex-row > :nth-child(1) {
+  margin-inline-start: 10px;
+}
+[data-slot="olivia-rail-item"] {
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+}
+[data-slot="olivia-rail-item"] svg {
+  width: 18px;
+  height: 18px;
+}
+[data-slot="olivia-rail-item"][data-active] {
+  background: linear-gradient(145deg, color-mix(in srgb, var(--owl-violet) 26%, transparent), color-mix(in srgb, var(--owl-violet) 10%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--owl-violet) 34%, transparent), 0 6px 18px rgb(0 0 0 / 0.3);
+}
+[data-slot="olivia-rail-item"][data-active]::after {
+  display: none;
+}
+[data-slot="olivia-rail-brand"] {
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--owl-violet) 30%, transparent), transparent),
+    var(--v2-background-bg-layer-02);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--owl-violet-soft) 36%, transparent);
+}
+
+/* Lane B: the queue becomes a floating card with room to breathe. */
+[data-slot="olivia-sidebar"] {
+  margin-block: 10px;
+  padding: 14px 12px 12px;
+  border: 1px solid color-mix(in srgb, var(--owl-violet) 16%, var(--v2-border-border-muted));
+  border-radius: 22px;
+  background:
+    linear-gradient(165deg, color-mix(in srgb, var(--owl-violet) 8%, transparent), transparent 46%),
+    color-mix(in srgb, var(--v2-background-bg-layer-01) 80%, transparent);
+  backdrop-filter: blur(18px) saturate(1.4);
+  box-shadow: 0 18px 44px rgb(0 0 0 / 0.36), inset 0 1px 0 rgb(255 255 255 / 0.04);
+  font-size: 13px;
+}
+[data-slot="olivia-row"] {
+  height: 36px;
+  padding-inline: 8px;
+  border-radius: 12px;
+  font-size: 13px;
+}
+[data-slot="olivia-row-title"] {
+  font-size: 13px;
+}
+[data-slot="olivia-row"] + [data-slot="olivia-row"] {
+  box-shadow: none;
+}
+[data-slot="olivia-new"],
+[data-slot="olivia-search"] {
+  height: 36px;
+  border-radius: 13px;
+  font-size: 13px;
+}
+[data-slot="olivia-new"] {
+  background: linear-gradient(120deg, color-mix(in srgb, var(--owl-violet) 20%, transparent), color-mix(in srgb, var(--v2-background-bg-layer-02) 80%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--owl-violet) 30%, var(--v2-border-border-muted));
+}
+
+/* Lane C: the plane floats in the same air. (Inline-end stays flush: the
+   route panel insets itself, and the inspector carries the right gutter.) */
+[data-slot="olivia-shell"] > div.flex.flex-row > main {
+  margin-block: 10px;
+}
+
+/* Lane D: the inspector becomes a stack of tiles, not a ledger. */
+[data-slot="olivia-inspector"] {
+  margin-block: 10px;
+  margin-inline-end: 10px;
+  border: 1px solid color-mix(in srgb, var(--owl-violet) 16%, var(--v2-border-border-muted));
+  border-radius: 22px;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--owl-violet) 7%, transparent), transparent 34%),
+    color-mix(in srgb, var(--v2-background-bg-layer-01) 80%, transparent);
+  backdrop-filter: blur(18px) saturate(1.4);
+  box-shadow: 0 18px 44px rgb(0 0 0 / 0.36), inset 0 1px 0 rgb(255 255 255 / 0.04);
+  overflow: hidden;
+}
+[data-slot="olivia-inspector-head"] {
+  height: 42px;
+  padding-inline: 16px;
+  border-bottom: 0;
+  font-size: 10px;
+}
+[data-slot="olivia-block"],
+[data-slot="olivia-inspector"] [data-slot="olivia-egress"],
+[data-slot="olivia-inspector"] [data-slot="olivia-theme"] {
+  margin: 0 10px 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--v2-border-border-muted);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--v2-background-bg-layer-02) 62%, transparent);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.03);
+}
+[data-slot="olivia-block"]:hover,
+[data-slot="olivia-inspector"] [data-slot="olivia-egress"]:hover,
+[data-slot="olivia-inspector"] [data-slot="olivia-theme"]:hover {
+  background: color-mix(in srgb, var(--v2-background-bg-layer-02) 85%, transparent);
+}
+[data-slot="olivia-route-title"] {
+  font-size: 15px;
+}
+
+/* ── type scale: the plane reads bigger ─────────────────────────────────── */
+
+[data-slot="session-turn-message-content"] [data-slot="text-part-body"] {
+  font-size: 15px;
+  line-height: 1.68;
+}
+[data-slot="user-message-text"] {
+  font-size: 14.5px;
+  line-height: 1.6;
+}
+[data-slot="user-message-body"] {
+  padding: 10px 14px;
+  border-radius: 16px;
+}
+[data-slot="session-title-child"] {
+  font-size: 14.5px;
+}
+[data-slot="session-turn-assistant-content"] [data-slot="text-part-body"]::before {
+  inset-inline-start: -21px;
+  font-size: 11px;
+}
+
+/* ── composer: a floating command pill ──────────────────────────────────── */
+
+[data-slot="composer-content"] {
+  border-radius: 26px;
+  background:
+    linear-gradient(160deg, color-mix(in srgb, var(--owl-violet) 8%, transparent), transparent 52%),
+    color-mix(in srgb, var(--v2-background-bg-layer-01) 86%, transparent);
+  backdrop-filter: blur(18px) saturate(1.4);
+  box-shadow: 0 18px 44px rgb(0 0 0 / 0.34), inset 0 1px 0 rgb(255 255 255 / 0.05);
+}
+[data-slot="composer-face"]:focus-within,
+[data-slot="composer-content"]:focus-within {
+  border-radius: 26px;
+  box-shadow:
+    0 0 0 1.5px var(--owl-violet),
+    0 0 0 5px color-mix(in oklab, var(--owl-violet) 13%, transparent),
+    0 20px 52px rgb(0 0 0 / 0.4),
+    0 0 36px color-mix(in oklab, var(--owl-violet) 20%, transparent);
+}
+
+/* ── new session: bigger stage, bolder starters ─────────────────────────── */
+
+[data-slot="new-session-heading"] {
+  font-size: clamp(30px, 3.6vw, 44px);
+}
+[data-slot="new-session-starter"] {
+  min-height: 104px;
+  padding: 18px 16px;
+  border-radius: 20px;
+}
+[data-slot="new-session-starter-copy"] strong {
+  font-size: 13.5px;
+}
+[data-slot="new-session-starter-copy"] span {
+  font-size: 12px;
+}
+
 

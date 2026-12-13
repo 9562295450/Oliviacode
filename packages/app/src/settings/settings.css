@@ -2435,3 +2435,31 @@
 :root[data-motion="reduce"] .settings-screen .settings-tab-body {
   animation: none;
 }
+
+/* ── core redesign: settings surfaces float like the shell lanes ───────── */
+
+.settings-screen > .settings {
+  gap: 10px;
+}
+.settings-screen .settings-sidebar {
+  border: 1px solid color-mix(in srgb, var(--owl-violet) 16%, var(--v2-border-border-muted));
+  border-radius: 22px;
+  background:
+    linear-gradient(165deg, color-mix(in srgb, var(--owl-violet) 8%, transparent), transparent 46%),
+    color-mix(in srgb, var(--v2-background-bg-layer-01) 82%, transparent);
+  box-shadow: 0 18px 44px rgb(0 0 0 / 0.32);
+  overflow: hidden;
+}
+.settings-screen > .settings > .settings-content {
+  border: 1px solid color-mix(in srgb, var(--owl-violet) 16%, var(--v2-border-border-muted));
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--v2-background-bg-layer-01) 88%, transparent);
+  box-shadow: 0 18px 44px rgb(0 0 0 / 0.32);
+  overflow: hidden;
+}
+.settings-screen .settings-tab-header {
+  font-family: var(--owl-font-display);
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}

@@ -293,3 +293,12 @@
 :root[data-motion="reduce"] [data-component="dialog-v2"]:has(.command-palette) [data-slot="dialog-container"] {
   animation: none;
 }
+
+/* ── core redesign: palette container is a floating card ───────────────── */
+
+[data-component="dialog-v2"] [data-slot="dialog-container"] {
+  border-radius: 20px;
+}
+.command-palette {
+  border-radius: 20px;
+}
