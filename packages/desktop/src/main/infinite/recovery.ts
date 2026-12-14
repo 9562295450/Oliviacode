@@ -66,6 +66,30 @@ export function proofReset(proof: RecoveryProof): RecoveryProof {
 }
 
 /**
+ * The quota bucket an exit address belongs to.
+ *
+ * The free allowance is counted per IPv6 /64, not per address: two exits that
+ * differ only below the prefix share one allowance. Refusing a whole bucket
+ * instead of an exact string is what stops a rotation from buying an address
+ * that is spent by definition. IPv4 has no prefix to aggregate here, so the
+ * address is its own bucket.
+ */
+export function exitBucket(ip: string): string {
+  const value = ip.trim().toLowerCase().replace(/%.*$/, "")
+  if (!value.includes(":")) return value
+
+  const [head, tail] = value.includes("::") ? value.split("::") : [value, ""]
+  const left = head ? head.split(":") : []
+  const right = tail ? tail.split(":") : []
+  const groups = [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right]
+
+  return groups
+    .slice(0, 4)
+    .map((group) => group.replace(/^0+(?=.)/, ""))
+    .join(":")
+}
+
+/**
  * The sentence the panel shows when rotation has been proven not to help.
  *
  * It names the count because the count is the evidence: the user can see that the engine did

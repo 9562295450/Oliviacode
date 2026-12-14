@@ -32,6 +32,8 @@ import { providerProbe, refusesExit, type ProviderConfig } from "./provider"
 import { classifyProvider, readActiveProvider, type ActiveProvider } from "./provider-config"
 import {
   FREE_ALLOWANCE,
+  PROOF_WINDOW_MS,
+  exitBucket,
   freeLimitStuck,
   proofLimit,
   proofReset,
@@ -49,8 +51,10 @@ import { sleep, Warp } from "./warp"
 const WARP_PROXY_PORT = 40000
 /** Written by every successful rotation; the panel and the compare both read it. */
 const HISTORY_LIMIT = 40
-/** How many past exits to refuse when looking for a new one. */
-const RECENT_EXITS = 8
+/** Bumped when a saved setting must be corrected once on upgrade. */
+const SETTINGS_VERSION = 2
+/** How many past exit buckets to refuse when looking for a new one. */
+const RECENT_EXITS = 32
 /** A reconnect that has not answered by now is left running; the next request still lands. */
 const RESUME_TIMEOUT_MS = 20_000
 /** How many restarts one endpoint move gets before the next rotation or lane switch tries again. */
@@ -167,6 +171,8 @@ export class InfiniteEngine extends EventEmitter {
   #recentHits = new Map<string, number>()
   /** When the free lane's allowance refusal was last read; its exits are judged one by one. */
   #freeLimitAt = 0
+  /** Lanes already refused in this incident, so a spent pool is not bought twice. */
+  #skipped: InfiniteLane[] = []
   #disposed = false
   /** CLI update check: last-checked version and whether a newer CLI release exists. */
   #updateChecked = 0
@@ -218,12 +224,22 @@ export class InfiniteEngine extends EventEmitter {
       scrubKey = this.#settings.providerKey !== ""
       this.#settings = { ...this.#settings, providerKey: "" }
       if (legacy) this.#settings = { ...this.#settings, autoRecover: true }
+      // The provider check is the only test that tells a spent exit from a
+      // fresh one. Early builds saved it off, which silently turned the
+      // quality test into decoration. Correct that once, by settings version:
+      // an explicit off saved by a current build stays off.
+      if ((typeof raw.settingsVersion === "number" ? raw.settingsVersion : 1) < SETTINGS_VERSION)
+        this.#settings = { ...this.#settings, verifyProvider: true }
       this.#lane = infiniteLanes.includes(raw.lane as InfiniteLane) ? (raw.lane as InfiniteLane) : "direct"
       this.#armed = legacy ? true : raw.armed === true
       this.#rotations = typeof raw.rotations === "number" ? raw.rotations : 0
       this.#recoveries = typeof raw.recoveries === "number" ? raw.recoveries : 0
       this.#failures = typeof raw.failures === "number" ? raw.failures : 0
-      this.#exits = Array.isArray(raw.exits) ? raw.exits.filter((value): value is string => typeof value === "string") : []
+      // Older saves kept whole addresses; the engine now refuses a /64 bucket, so
+      // they are folded on the way in and no spent prefix is forgotten by upgrade.
+      this.#exits = Array.isArray(raw.exits)
+        ? raw.exits.filter((value): value is string => typeof value === "string").map(exitBucket)
+        : []
       // Older saves predate the provider check; a record without a verdict reads as
       // unverified rather than failing the state schema the window decodes against.
       this.#history = Array.isArray(raw.history)
@@ -252,6 +268,7 @@ export class InfiniteEngine extends EventEmitter {
       {
         // The probe key is held for this session only; a state file is not a vault.
         settings: { ...this.#settings, providerKey: "" },
+        settingsVersion: SETTINGS_VERSION,
         lane: this.#lane,
         endpoint: this.#endpoint,
         armed: this.#armed,
@@ -325,6 +342,7 @@ export class InfiniteEngine extends EventEmitter {
     if (armed) {
       this.#proof = proofReset(this.#proof)
       this.#stuck = ""
+      this.#skipped = []
     }
     if (this.#phase !== "rotating") this.#phase = armed ? "armed" : this.#trace ? "ready" : "idle"
     this.#save()
@@ -353,6 +371,7 @@ export class InfiniteEngine extends EventEmitter {
     this.#proof = proofReset(this.#proof)
     this.#watchdogStrikes = 0
     this.#stuck = ""
+    this.#skipped = []
     this.#emit()
 
     const prepared = await this.#prepare(lane)
@@ -437,6 +456,7 @@ export class InfiniteEngine extends EventEmitter {
   rotate(lane?: InfiniteLane): Promise<RotateResult> {
     this.#proof = proofReset(this.#proof)
     this.#stuck = ""
+    this.#skipped = []
     return this.#rotateShared(lane)
   }
 
@@ -467,8 +487,13 @@ export class InfiniteEngine extends EventEmitter {
     // the rotation returned "pick a lane", and nothing changed. Spend the recovery on the
     // first lane this settings file allows instead.
     const fallbacks = [...new Set(this.#settings.fallback.filter((entry) => entry !== "direct"))]
-    const order: InfiniteLane[] =
+    const preferred: InfiniteLane[] =
       target === "direct" ? fallbacks : [target, ...fallbacks.filter((entry) => entry !== target)]
+    // A lane already refused in this incident is not bought again: WARP's
+    // shared pool and Tor's exits are different pools, and moving between
+    // them is the only lever when one of them is spent.
+    const fresh = preferred.filter((lane) => !this.#skipped.includes(lane))
+    const order = fresh.length ? fresh : preferred
 
     if (order.length === 0) {
       const result: RotateResult = {
@@ -657,7 +682,9 @@ export class InfiniteEngine extends EventEmitter {
       }
     }
 
-    if (this.#exits.includes(outcome.trace.ip)) {
+    // The allowance is counted per /64, so an address that differs only below
+    // the prefix is the same spent bucket and not worth a probe.
+    if (this.#exits.includes(exitBucket(outcome.trace.ip))) {
       return {
         ok: false,
         error: `attempt ${attempt} reused a recent exit ${outcome.trace.ip}`,
@@ -856,10 +883,30 @@ export class InfiniteEngine extends EventEmitter {
     // A limit that lands on an exit the engine just bought is evidence about the address. Two
     // of those and the next rotation is a purchase with a known answer, so it is not made: the
     // engine says what it learned instead of buying a third exit to learn it again.
+    // A new incident starts with no lane refused yet. The proof window is the
+    // same one that decides a strike, so an old rotation cannot keep a lane
+    // suppressed minutes later.
+    if (!this.#proof.rotatedAt || now - this.#proof.rotatedAt > PROOF_WINDOW_MS) this.#skipped = []
+
     const reading = proofLimit(this.#proof, now)
     this.#proof = reading.proof
     if (reading.verdict === "stuck") {
       const notice = free ? freeLimitStuck(reading.strike) : stuckNotice(reading.strike)
+      // The free allowance is counted per exit, and WARP's addresses are
+      // shared: two fresh addresses refused again usually means the pool is
+      // spent, not that the allowance is gone. The next lane is a different
+      // pool, so it gets one chance before the engine says rotation is done.
+      const next = [this.#lane, ...this.#settings.fallback].find(
+        (lane) => lane !== "direct" && lane !== this.#lane && !this.#skipped.includes(lane),
+      )
+      if (free && next) {
+        this.#skipped = [...this.#skipped, this.#lane]
+        this.#proof = proofReset(this.#proof)
+        this.#stuck = ""
+        this.#emit()
+        void this.#rotateShared(next).catch(() => undefined)
+        return
+      }
       if (this.#stuck !== notice) {
         this.#stuck = notice
         this.#emit()
@@ -1065,8 +1112,9 @@ export class InfiniteEngine extends EventEmitter {
   }
 
   #rememberExit(ip: string) {
-    if (!ip) return
-    this.#exits = [ip, ...this.#exits.filter((value) => value !== ip)].slice(0, RECENT_EXITS)
+    const bucket = exitBucket(ip)
+    if (!bucket) return
+    this.#exits = [bucket, ...this.#exits.filter((value) => value !== bucket)].slice(0, RECENT_EXITS)
   }
 
   #pushHistory(record: RotationRecord) {

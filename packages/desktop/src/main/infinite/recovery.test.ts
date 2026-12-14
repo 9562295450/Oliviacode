@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import {
   FREE_ALLOWANCE,
   PROOF_WINDOW_MS,
+  exitBucket,
   STUCK_AFTER,
   allowanceNotice,
   freeLimitStuck,
@@ -79,6 +80,30 @@ describe("recovery proof", () => {
     const notice = stuckNotice(STUCK_AFTER)
     expect(notice).toContain(`${STUCK_AFTER} new exits`)
     expect(notice).toContain("Switch models or connect a provider.")
+  })
+})
+
+describe("exit bucket", () => {
+  test("two exits under one /64 are one bucket", () => {
+    expect(exitBucket("2a09:bac5:d5dc:16dc::247:a6")).toBe("2a09:bac5:d5dc:16dc")
+    expect(exitBucket("2a09:bac5:d5dc:16dc::999:1")).toBe(exitBucket("2a09:bac5:d5dc:16dc::247:a6"))
+  })
+
+  test("a different /64 is a different bucket", () => {
+    expect(exitBucket("2a09:bac5:d5dc:16dc::247:a6")).not.toBe(exitBucket("2a09:bac5:d5d8:16c8::245:a7"))
+  })
+
+  test("leading zeros and case do not split a bucket", () => {
+    expect(exitBucket("2A09:0BAC:0000:1::1")).toBe("2a09:bac:0:1")
+    expect(exitBucket("2a09:bac:0:1::2")).toBe("2a09:bac:0:1")
+  })
+
+  test("an IPv4 address is its own bucket", () => {
+    expect(exitBucket("45.66.35.13")).toBe("45.66.35.13")
+  })
+
+  test("the loopback shorthand expands", () => {
+    expect(exitBucket("::1")).toBe("0:0:0:0")
   })
 })
 

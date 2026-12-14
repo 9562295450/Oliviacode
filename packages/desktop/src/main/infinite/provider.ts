@@ -200,8 +200,10 @@ async function postViaCurl(proxy: string, endpoint: string, body: string, key: s
       "POST",
       "--header",
       "content-type: application/json",
-      "--header",
-      `authorization: Bearer ${key || ""}`,
+      // No key is no header at all. `Bearer ` with an empty token is read as a
+      // malformed credential by gateways that would otherwise answer the free
+      // lane anonymously, turning a real ok/limited verdict into `unknown`.
+      ...(key ? ["--header", `authorization: Bearer ${key}`] : []),
       "--header",
       "accept: application/json",
       "--header",
@@ -233,7 +235,7 @@ async function postDirect(endpoint: string, body: string, key: string, timeoutMs
       method: "POST",
       headers: {
         "content-type": "application/json",
-        authorization: `Bearer ${key || ""}`,
+        ...(key ? { authorization: `Bearer ${key}` } : {}),
         accept: "application/json",
         "user-agent": AGENT,
       },

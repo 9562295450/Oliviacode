@@ -21,6 +21,29 @@ export function isClearableLimit(errorType: string | undefined): boolean {
   return errorType !== undefined && CLEARABLE_LIMITS.has(errorType)
 }
 
+/** The wall's wording, as the gateway logs it and the SDK carries it. */
+const CLEARABLE_WORDING =
+  /free\s*usage\s*limit|free\s*messages?|provider[._\s-]?free[._\s-]?limit|rate[ _-]?limit|too many requests/i
+
+/**
+ * The error type the resume decision should see, or undefined when the error
+ * is not a limit an exit can clear.
+ *
+ * The typed name is exact and preferred. The gateway also flattens its refusal
+ * into prose (`You've used today's free messages. They reset at …`), which the
+ * SDK keeps in `message` or `response.body` under a generic `APIError` name;
+ * matching that is what keeps a real wall from being ignored. The prose is
+ * normalized to the free-limit type because that is the wall an exit clears.
+ */
+export function clearableErrorType(
+  error: { type?: string; message?: string; response?: { body?: string } } | undefined,
+): string | undefined {
+  if (!error) return undefined
+  if (error.type && CLEARABLE_LIMITS.has(error.type)) return error.type
+  const text = `${error.type ?? ""} ${error.message ?? ""} ${error.response?.body ?? ""}`
+  return CLEARABLE_WORDING.test(text) ? "provider.free-limit" : undefined
+}
+
 export function resumeVerdict(input: {
   readonly armed: boolean
   readonly phase: string | undefined

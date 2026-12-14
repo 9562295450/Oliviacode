@@ -2,7 +2,7 @@ import { createEffect, onCleanup } from "solid-js"
 import { uuid } from "@opencode/util/uuid"
 import { usePlatform } from "@/runtime/platform/platform"
 import { useServer } from "@/runtime/server/current"
-import { isClearableLimit, resumeDelayMs, resumeText, resumeVerdict } from "./auto-continue-logic"
+import { clearableErrorType, resumeDelayMs, resumeText, resumeVerdict } from "./auto-continue-logic"
 
 /**
  * Armed egress, finished end to end.
@@ -60,12 +60,8 @@ export function EgressAutoContinue(props: { sessionID: string | undefined }) {
           userText = message.text
           break
         }
-        if (message.type === "assistant" && message.error?.type && isClearableLimit(message.error.type)) {
-          foundError ??= message.error.type
-        }
-        if (message.type === "idle" && message.outcome === "failed" && message.error?.type) {
-          if (isClearableLimit(message.error.type)) foundError ??= message.error.type
-        }
+        if (message.type === "assistant") foundError ??= clearableErrorType(message.error)
+        if (message.type === "idle" && message.outcome === "failed") foundError ??= clearableErrorType(message.error)
         if (message.type === "assistant" && !message.error) answered = true
       }
 
