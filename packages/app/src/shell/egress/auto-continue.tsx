@@ -33,6 +33,8 @@ export function EgressAutoContinue(props: { sessionID: string | undefined }) {
   let errorType: string | undefined
   let attempts = 0
   let inspecting = false
+  /** A rotation landed and its resume has not been decided yet. */
+  let landed = false
   let prevPhase: string | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -74,11 +76,15 @@ export function EgressAutoContinue(props: { sessionID: string | undefined }) {
         pending = undefined
         errorType = undefined
         attempts = 0
+        landed = false
       }
     } catch {
       // A failed read keeps the last known pending state; the next idle re-reads.
     } finally {
       inspecting = false
+      // A rotation can land while this read is in flight: the phase effect saw the
+      // landing before `pending` existed. Decide again now that it does.
+      if (landed) maybeResume("rotating")
     }
   }
 
@@ -99,6 +105,7 @@ export function EgressAutoContinue(props: { sessionID: string | undefined }) {
     })
     if (verdict !== "resume" || !pending) return
 
+    landed = false
     clearTimer()
     const ask = pending
     timer = setTimeout(() => {
@@ -122,7 +129,9 @@ export function EgressAutoContinue(props: { sessionID: string | undefined }) {
     if (phase === prevPhase) return
     const from = prevPhase
     prevPhase = phase
-    if (from === "rotating" || from === "probing") maybeResume(from)
+    if (from !== "rotating" && from !== "probing") return
+    landed = true
+    maybeResume(from)
   })
 
   return null

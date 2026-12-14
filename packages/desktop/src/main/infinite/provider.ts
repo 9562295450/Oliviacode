@@ -120,6 +120,20 @@ export function parseProviderVerdict(input: {
   }
 }
 
+/**
+ * Whether a verdict should cost the exit.
+ *
+ * A limit under a keyed account is usually an account allowance that follows the
+ * credential to every exit, so the address is kept and the history records it as
+ * unverified. The free lane is the exception: its allowance is counted per exit address
+ * (the gateway keys it on the address the request arrives from), so a limit there is
+ * evidence about the address whether or not a key was sent.
+ */
+export function refusesExit(verdict: ProviderVerdict, options: { free: boolean; hasKey: boolean }): boolean {
+  if (verdict.status !== "limited") return false
+  return options.free || !options.hasKey
+}
+
 function firstLine(body: string) {
   return body.split(/\r?\n/).map((line) => line.trim()).find(Boolean)?.slice(0, 200) ?? ""
 }

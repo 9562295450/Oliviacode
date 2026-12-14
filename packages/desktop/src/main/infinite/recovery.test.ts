@@ -96,6 +96,20 @@ describe("free allowance", () => {
     expect(FREE_ALLOWANCE.test(line)).toBeTrue()
   })
 
+  // This is the wall the user reported. It never says "free usage limit", and its
+  // "They reset at …" wording matches the quota list, which does not rotate by default.
+  test("matches the reset-time wording the panel shows", () => {
+    const line =
+      'level=ERROR message="stream error" providerID=opencode error.error="AI_APICallError: You\'ve used today\'s free messages. They reset at Dec 13, 2026, 8:08 AM. · Connect a provider"'
+    expect(FREE_ALLOWANCE.test(line)).toBeTrue()
+    expect(FREE_ALLOWANCE.test("You've used today's free messages. They reset at Dec 13, 2026, 8:08 AM.")).toBeTrue()
+  })
+
+  test("matches the session error type name", () => {
+    expect(FREE_ALLOWANCE.test("provider.free-limit")).toBeTrue()
+    expect(FREE_ALLOWANCE.test('error.type="provider.free_limit"')).toBeTrue()
+  })
+
   test("does not match an ordinary refusal that is about the address", () => {
     expect(FREE_ALLOWANCE.test("429 Too Many Requests")).toBeFalse()
     expect(FREE_ALLOWANCE.test("ECONNREFUSED: Unable to connect")).toBeFalse()

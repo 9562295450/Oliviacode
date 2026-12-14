@@ -90,8 +90,17 @@ export function stuckNotice(strikes: number) {
  * exit, then refused again once that exit had served its day's messages — with the same
  * 00:00 UTC `Retry-After` each time. A new exit therefore does carry a new allowance, which
  * is exactly why the engine rotates on this refusal instead of sitting on it.
+ *
+ * The gateway has worded this refusal several ways, and the list matters: a shape that
+ * does not match here falls through to the quota patterns (`They reset at …` matches
+ * `resets? at`), and a quota line is not rotated by default. The wall the user actually
+ * saw was `You've used today's free messages. They reset at …` with the session error
+ * type `provider.free-limit`; both name the free lane, neither contains the words
+ * "free usage limit". Matching the typed names and the message wording keeps the
+ * per-address allowance classified as what it is.
  */
-export const FREE_ALLOWANCE = /free\s*usage\s*limit|freeusagelimiterror/i
+export const FREE_ALLOWANCE =
+  /free\s*usage\s*limit|freeusagelimiterror|provider[._\s-]?free[._\s-]?limit|\bfree[._\s-]?limit\b|free\s*messages?\b/i
 
 /**
  * The sentence the panel shows while a free-limit rotation is still the right move.

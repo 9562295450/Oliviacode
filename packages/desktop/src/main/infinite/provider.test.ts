@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { parseProviderVerdict, splitStatus } from "./provider"
+import { parseProviderVerdict, refusesExit, splitStatus } from "./provider"
 
 const base = { ip: "203.0.113.9", model: "deepseek-v4.1-flash-free", at: 1 }
 
@@ -50,6 +50,28 @@ describe("parseProviderVerdict", () => {
   test("the limit wins over the status: a 400 carrying the type is limited", () => {
     const body = '{"error":{"type":"GoUsageLimitError","message":"Go usage limit exceeded"}}'
     expect(parseProviderVerdict({ ...base, status: 400, body }).status).toBe("limited")
+  })
+})
+
+describe("refusesExit", () => {
+  const verdict = (status: "ok" | "limited" | "unknown") => ({ ...base, status, code: 429, detail: "" })
+
+  test("a limited free-lane exit is refused even with a key: its allowance is per address", () => {
+    expect(refusesExit(verdict("limited"), { free: true, hasKey: true })).toBeTrue()
+    expect(refusesExit(verdict("limited"), { free: true, hasKey: false })).toBeTrue()
+  })
+
+  test("a keyed account limit keeps the exit: the credential follows it", () => {
+    expect(refusesExit(verdict("limited"), { free: false, hasKey: true })).toBeFalse()
+  })
+
+  test("a keyless limit is refused: nothing proves the exit is the good one", () => {
+    expect(refusesExit(verdict("limited"), { free: false, hasKey: false })).toBeTrue()
+  })
+
+  test("only a limit costs the exit", () => {
+    expect(refusesExit(verdict("ok"), { free: true, hasKey: false })).toBeFalse()
+    expect(refusesExit(verdict("unknown"), { free: true, hasKey: false })).toBeFalse()
   })
 })
 

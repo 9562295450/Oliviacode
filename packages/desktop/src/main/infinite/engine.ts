@@ -28,7 +28,7 @@ import {
   type RotationRecord,
 } from "../../shared/infinite"
 import { ProxyPool } from "./proxies"
-import { providerProbe, type ProviderConfig } from "./provider"
+import { providerProbe, refusesExit, type ProviderConfig } from "./provider"
 import { classifyProvider, readActiveProvider, type ActiveProvider } from "./provider-config"
 import {
   FREE_ALLOWANCE,
@@ -165,6 +165,8 @@ export class InfiniteEngine extends EventEmitter {
   #stuck = ""
   #rotating: Promise<RotateResult> | null = null
   #recentHits = new Map<string, number>()
+  /** When the free lane's allowance refusal was last read; its exits are judged one by one. */
+  #freeLimitAt = 0
   #disposed = false
   /** CLI update check: last-checked version and whether a newer CLI release exists. */
   #updateChecked = 0
@@ -449,6 +451,9 @@ export class InfiniteEngine extends EventEmitter {
 
   async #rotate(lane?: InfiniteLane): Promise<RotateResult> {
     const target = lane ?? this.#lane
+    // Read once for the whole rotation: every exit it buys is judged under the same rule,
+    // even when the probe itself takes long enough for a later line to arrive.
+    const free = this.#freeLane()
     const started = Date.now()
     const from = this.#trace?.ip ?? ""
     this.#phase = "rotating"
@@ -511,7 +516,7 @@ export class InfiniteEngine extends EventEmitter {
           break
         }
 
-        const step = await this.#rotateOnce(current, from, attempt).catch<Step>((error) => ({
+        const step = await this.#rotateOnce(current, from, attempt, free).catch<Step>((error) => ({
           ok: false,
           error: message(error),
         }))
@@ -606,7 +611,7 @@ export class InfiniteEngine extends EventEmitter {
    * One attempt on one lane. Resolves with the new trace and endpoint, or with the reason
    * it could not produce an address different from `from`.
    */
-  async #rotateOnce(lane: InfiniteLane, from: string, attempt: number): Promise<Step> {
+  async #rotateOnce(lane: InfiniteLane, from: string, attempt: number, free: boolean): Promise<Step> {
     let endpoint = ""
 
     switch (lane) {
@@ -703,7 +708,7 @@ export class InfiniteEngine extends EventEmitter {
         this.#provider = verdict
         this.#emit()
 
-        if (verdict.status === "limited" && !target.key) {
+        if (refusesExit(verdict, { free, hasKey: Boolean(target.key) })) {
           // Park the address so the pool does not hand it back on the next attempt, and let
           // the loop spend the next one on an address the provider has not refused. It also
           // joins the recent-exit list, so a lane that returns it is refused before a probe.
@@ -841,6 +846,7 @@ export class InfiniteEngine extends EventEmitter {
     if (!free && !quota && !network) return
 
     const now = Date.now()
+    if (free) this.#freeLimitAt = now
     this.#noteWatch(line)
 
     // Already proven: another limit line on the same evidence buys nothing. Only a person gets
@@ -870,10 +876,16 @@ export class InfiniteEngine extends EventEmitter {
       if (now - at > 120_000) this.#recentHits.delete(key)
     }
 
-    const key = this.#lane
-    const last = this.#recentHits.get(key) ?? 0
-    if (now - last < this.#settings.cooldownMs) return
-    this.#recentHits.set(key, now)
+    // A free-allowance refusal repeats in bursts around a rotation, and the proof counter
+    // already counts each bought exit once while `#rotateShared` dedupes an in-flight one.
+    // Applying the cooldown on top would only swallow the line that starts the next
+    // attempt, which is how a wall that rotated once could sit there afterwards.
+    if (!free) {
+      const key = this.#lane
+      const last = this.#recentHits.get(key) ?? 0
+      if (now - last < this.#settings.cooldownMs) return
+      this.#recentHits.set(key, now)
+    }
 
     if (!this.#armed || !this.#settings.autoRecover) return
 
@@ -881,6 +893,18 @@ export class InfiniteEngine extends EventEmitter {
     this.#save()
     this.#emit()
     void this.#rotateShared().catch(() => undefined)
+  }
+
+  /**
+   * Whether the limit being handled is the free lane's allowance.
+   *
+   * The classification comes from the line, remembered for a few minutes so a rotation
+   * that starts after a debounce still judges every exit it buys by the same rule. The
+   * free allowance is counted per exit address, so a limit there always costs the exit
+   * even when a provider key was sent.
+   */
+  #freeLane(now = Date.now()) {
+    return this.#freeLimitAt !== 0 && now - this.#freeLimitAt < 5 * 60_000
   }
 
   /** Record the latest limit line without pushing a snapshot per repeated line. */
