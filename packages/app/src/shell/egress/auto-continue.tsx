@@ -90,6 +90,16 @@ export function EgressAutoContinue(props: { sessionID: string | undefined }) {
   })
   onCleanup(unlisten)
 
+  // `session.idle` does not reliably arrive in current engines; the status
+  // event does, and idle is a status value. Listening to both is why a turn
+  // that hit the wall is inspected at all, instead of waiting for the next
+  // utterance (the same reason the voice reply path reads both).
+  const unlistenStatus = server.ctx.sdk.event.on("session.status", (event) => {
+    if (event.data.sessionID !== sessionID || event.data.status.type !== "idle") return
+    void inspect()
+  })
+  onCleanup(unlistenStatus)
+
   const maybeResume = (fromPhase: string | undefined) => {
     const state = egress.state()
     const verdict = resumeVerdict({

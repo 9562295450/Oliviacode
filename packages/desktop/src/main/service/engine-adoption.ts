@@ -38,6 +38,20 @@ export type Record = typeof Record.Type
 
 export const empty: Record = {}
 
+/**
+ * Engine versions known to break the app, with the reason.
+ *
+ * A version lands here only with a reproduction, and leaves when a build with
+ * the fix ships. It is the last line of defence: the updater never adopts one,
+ * and a launch that already has one demotes to the bundled engine instead of
+ * running it again.
+ */
+// Index signature, not `Record<string, string>`: this module exports its own
+// `Record` type (the adoption record), which shadows TypeScript's helper.
+export const badEngines: Readonly<{ [version: string]: string }> = {
+  "2.6.6": "the shell tool fails to execute any command, in every session",
+}
+
 export function file(userData: string) {
   return path.join(userData, "engine-adoption.json")
 }
@@ -85,6 +99,9 @@ export function decide(record: Record, bundledVersion: string): Decision {
   const adopted = record.adopted
 
   if (!adopted) return { action: "none", record }
+
+  // A version that broke the app is never run again, whatever the record says.
+  if (badEngines[adopted.version]) return { action: "demote", record: empty }
 
   if (adopted.version === bundledVersion) return { action: "none", record: empty }
 

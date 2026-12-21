@@ -159,6 +159,12 @@ async function run(input: RefreshInput): Promise<Outcome> {
   if (!candidate) return { status: "current", reason: "no newer engine on this channel" }
 
   const version = candidate.version
+
+  // A version with a known reproduction is not downloaded, staged or adopted: the
+  // next launch after a broken one would otherwise take it again, forever.
+  const knownBad = Adoption.badEngines[version]
+  if (knownBad) return { status: "refused", version, reason: `known bad engine: ${knownBad}` }
+
   const downloaded = await Registry.download(candidate.package, input.platform)
 
   // The package carries this machine's binary but is published from the umbrella's version, so the

@@ -53,6 +53,12 @@ describe("decide", () => {
   test("an app update that ships the adopted version clears the record", () => {
     expect(decide(pending("2.3.0"), "2.3.0")).toEqual({ action: "none", record: empty })
   })
+
+  test("a known-bad adopted version is demoted even after a confirmed boot", () => {
+    const record: Record = { adopted: { ...pending("2.6.6").adopted!, boot: "ok" } }
+
+    expect(decide(record, "2.3.0")).toEqual({ action: "demote", record: empty })
+  })
 })
 
 describe("confirmed", () => {
