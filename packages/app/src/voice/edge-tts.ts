@@ -25,8 +25,24 @@ export type ReplyVoiceMode = "kokoro" | "edge" | "silent"
 
 const TOKEN = EDGE_CLIENT_TOKEN
 const GEC_VERSION = "2-143.0.3650.75"
+// Two hosts answer the same protocol. The legacy read-aloud host has been the
+// reliable one since the v2 token landed, but Microsoft has been migrating to
+// the new one, and either can refuse a given network on a given day: a failure
+// on one is retried on the other before the voice reports itself broken.
 const WSS_URL = "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1"
+const WSS_URL_API = "wss://api.msedgeservices.com/tts/cognitiveservices/websocket/v1"
 const SYNTH_TIMEOUT_MS = 30_000
+
+type EdgeHost = "readaloud" | "api"
+
+function edgeUrl(host: EdgeHost, token: string) {
+  const auth =
+    host === "readaloud"
+      ? `TrustedClientToken=${TOKEN}`
+      : `Ocp-Apim-Subscription-Key=${TOKEN}`
+  const base = host === "readaloud" ? WSS_URL : WSS_URL_API
+  return `${base}?${auth}&Sec-MS-GEC=${token}&Sec-MS-GEC-Version=${GEC_VERSION}&ConnectionId=${uuidHex()}`
+}
 
 const uuidHex = () =>
   ([1e7].join("") + -1e3 + -4e3 + -8e3 + -1e11).replace(/[018]/g, (c) =>
@@ -36,11 +52,9 @@ const uuidHex = () =>
 const escapeXml = (text: string) =>
   text.replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[c] ?? c)
 
-/** Synthesizes one utterance to an mp3 Blob. Rejects on timeout, socket, or empty audio. */
-export async function synthesizeEdge(text: string, voice = "en-US-AriaNeural"): Promise<Blob> {
-  const token = secMsGec()
-  const requestId = uuidHex()
-  const url = `${WSS_URL}?TrustedClientToken=${TOKEN}&Sec-MS-GEC=${token}&Sec-MS-GEC-Version=${GEC_VERSION}&ConnectionId=${uuidHex()}`
+/** One connection to one host. Resolves with the mp3, or rejects with what that host said. */
+function synthesizeOn(host: EdgeHost, text: string, voice: string, token: string, requestId: string) {
+  const url = edgeUrl(host, token)
 
   return new Promise<Blob>((resolve, reject) => {
     const socket = new WebSocket(url)
@@ -90,11 +104,35 @@ export async function synthesizeEdge(text: string, voice = "en-US-AriaNeural"): 
       if (headerEnd >= 0) chunks.push(bytes.slice(headerEnd))
     }
 
-    socket.onerror = () => finish(new Error("Edge TTS connection failed. Check your connection and try again."))
-    socket.onclose = () => {
-      if (!settled) finish(new Error("Edge TTS connection closed before synthesis completed."))
+    socket.onerror = () => finish(new Error("connection failed"))
+    socket.onclose = (event) => {
+      if (!settled)
+        finish(new Error(`closed before synthesis (code ${event.code}${event.reason ? `: ${event.reason}` : ""})`))
     }
   })
+}
+
+/**
+ * Synthesizes one utterance to an mp3 Blob.
+ *
+ * Tries the legacy read-aloud host, then the new API host; only when both
+ * refuse does it reject, and the message carries what each host said so a
+ * failure can be told from a network block, a 403, or a timeout.
+ */
+export async function synthesizeEdge(text: string, voice = "en-US-AriaNeural"): Promise<Blob> {
+  const token = secMsGec()
+  const requestId = uuidHex()
+  const failures: string[] = []
+
+  for (const host of ["readaloud", "api"] as const) {
+    try {
+      return await synthesizeOn(host, text, voice, token, requestId)
+    } catch (error) {
+      failures.push(`${host}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
+  throw new Error(`Edge TTS could not be reached (${failures.join("; ")}).`)
 }
 
 function findHeaderEnd(bytes: Uint8Array): number {

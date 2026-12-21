@@ -14,6 +14,35 @@ type WorkerMessage =
   | { type: "audio"; attempt: number; utterance: number; samples: Float32Array; sampleRate: number }
   | { type: "failed"; attempt: number }
 
+/**
+ * Cut one sentence into units the synthesizer can start on sooner.
+ *
+ * The worker returns a whole unit's audio at once, so a 300-character sentence
+ * is 300 characters of silence before the first sound. Clauses are the natural
+ * smaller unit: they keep the prosody sane and get the first audio out in a
+ * fraction of the time. Short text is left whole.
+ */
+export function speakableChunks(text: string, limit = 140): string[] {
+  const trimmed = text.trim()
+  if (!trimmed) return []
+  if (trimmed.length <= limit) return [trimmed]
+
+  const pieces = trimmed.split(/(?<=[,;:])\s+/)
+  const chunks: string[] = []
+  let current = ""
+
+  for (const piece of pieces) {
+    if (current && `${current} ${piece}`.length > limit) {
+      chunks.push(current)
+      current = piece
+    } else {
+      current = current ? `${current} ${piece}` : piece
+    }
+  }
+  if (current) chunks.push(current)
+  return chunks
+}
+
 export function createKokoroVoice() {
   const [store, setStore] = createStore({ state: INITIAL_KOKORO_STATE as KokoroState, enabled: false })
   const view = createMemo(() => ({ ...store.state, enabled: store.enabled }))
@@ -169,7 +198,7 @@ export function createKokoroVoice() {
       pendingText += delta
       const chunks = pendingText.split(/(?<=[.!?])\s+/)
       pendingText = chunks.pop() ?? ""
-      queue = queue.concat(chunks.map((text) => text.trim()).filter(Boolean))
+      queue = queue.concat(chunks.flatMap(speakableChunks))
       if (queue.length) {
         dispatch({ type: "speak", attempt: store.state.attempt })
         next(store.state.attempt)
@@ -182,7 +211,7 @@ export function createKokoroVoice() {
         (store.state.status !== "ready" && store.state.status !== "speaking")
       )
         return
-      queue = queue.concat(pendingText.trim())
+      queue = queue.concat(speakableChunks(pendingText))
       pendingText = ""
       dispatch({ type: "speak", attempt: store.state.attempt })
       next(store.state.attempt)
