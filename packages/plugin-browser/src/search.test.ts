@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { engineUrl, engines, extractScript, normalizeHits } from "./search"
+import { engineUrl, engines, extractScript, normalizeHits, searchTarget } from "./search"
 
 describe("engine url", () => {
   test("every engine has a results page", () => {
@@ -14,6 +14,38 @@ describe("engine url", () => {
     const url = engineUrl("duckduckgo", 'a & b ? "c" #d')
     expect(url).toContain("q=a%20%26%20b%20%3F%20%22c%22%20%23d")
     expect(url.split("?")[0]).toBe("https://duckduckgo.com/search")
+  })
+})
+
+describe("search target", () => {
+  const address = "https://duckduckgo.com/search?q=x"
+
+  test("an open tab on the engine is reused", () => {
+    expect(searchTarget([{ id: "tab_a", url: "https://duckduckgo.com/?q=old" }], address)).toEqual({
+      type: "navigate",
+      tabID: "tab_a",
+      url: address,
+    })
+  })
+
+  test("no tab on the engine opens one", () => {
+    expect(searchTarget([{ id: "tab_b", url: "https://example.com/" }], address)).toEqual({
+      type: "tabs.open",
+      url: address,
+    })
+    expect(searchTarget([], address)).toEqual({ type: "tabs.open", url: address })
+  })
+
+  test("a blank or unparsable tab is never treated as the engine", () => {
+    expect(
+      searchTarget(
+        [
+          { id: "tab_c", url: "about:blank" },
+          { id: "tab_d", url: "not a url" },
+        ],
+        address,
+      ),
+    ).toEqual({ type: "tabs.open", url: address })
   })
 })
 

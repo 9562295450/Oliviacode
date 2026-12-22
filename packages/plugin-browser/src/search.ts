@@ -51,6 +51,33 @@ export function engineUrl(engine: SearchEngine, query: string): string {
   return `${home}search?q=${encodeURIComponent(trimmed)}`
 }
 
+const host = (value: string) => {
+  try {
+    return new URL(value).host
+  } catch {
+    return ""
+  }
+}
+
+export type SearchTarget<ID extends string = string> =
+  | { readonly type: "navigate"; readonly tabID: ID; readonly url: string }
+  | { readonly type: "tabs.open"; readonly url: string }
+
+/**
+ * Where the engine page goes: an already-open tab on that host is reused,
+ * otherwise one is opened. One tab per engine, not one per search.
+ *
+ * Generic over the id so a caller holding the browser's branded TabID gets
+ * it back unchanged; a plain string stays a plain string.
+ */
+export function searchTarget<ID extends string>(
+  tabs: readonly { readonly id: ID; readonly url: string }[],
+  address: string,
+): SearchTarget<ID> {
+  const existing = tabs.find((entry) => host(entry.url) === host(address))
+  return existing ? { type: "navigate", tabID: existing.id, url: address } : { type: "tabs.open", url: address }
+}
+
 /**
  * One expression that the browser's evaluate runs in the page.
  *
