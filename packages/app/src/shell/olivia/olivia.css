@@ -1296,6 +1296,51 @@
   margin-inline-start: auto;
 }
 
+/* Live facts on a row: a running pulse and the session's spend. */
+
+[data-slot="olivia-row-meta"] {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  padding-inline-end: 4px;
+}
+
+[data-slot="olivia-row-cost"] {
+  color: var(--v2-text-text-faint);
+  font-family: var(--owl-font-mono);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+[data-slot="olivia-row-live"] {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--v2-state-fg-warning);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--v2-state-fg-warning) 70%, transparent);
+  animation: olivia-live-pulse 1s ease-in-out infinite;
+}
+
+@keyframes olivia-live-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    scale: 1;
+  }
+  50% {
+    opacity: 0.35;
+    scale: 0.72;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="olivia-row-live"] {
+    animation: none;
+  }
+}
+
 /* ── lane B: the queue ────────────────────────────────────────────────── */
 
 [data-slot="olivia-sidebar"] {

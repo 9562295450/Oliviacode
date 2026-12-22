@@ -55,6 +55,55 @@ function OliviaQueueRowSync(props: { tab: Tab }) {
 
   return null
 }
+
+/**
+ * One row's live facts, read from the engine that owns the tab.
+ *
+ * A running session gets a pulsing dot, and a session that has spent money
+ * shows what it spent in mono. Both come from the same session record the
+ * timeline reads, so the row cannot disagree with the session it opens.
+ */
+function OliviaRowMeta(props: { tab: Tab }) {
+  const global = useGlobal()
+  const serverCtx = useServerCtx(() => {
+    if (props.tab.type !== "session") return
+    return global.servers.list().find((item) => ServerConnection.key(item) === props.tab.server)
+  })
+
+  const info = () => {
+    const ctx = serverCtx()
+    const tab = props.tab
+    if (!ctx || tab.type !== "session") return undefined
+    return ctx.data.session.get(tab.sessionId)
+  }
+
+  const running = () => {
+    const ctx = serverCtx()
+    const tab = props.tab
+    if (!ctx || tab.type !== "session") return false
+    return ctx.data.session.status(tab.sessionId) === "running"
+  }
+
+  const spend = () => {
+    const value = info()
+    return value ? Number(value.cost) : 0
+  }
+
+  return (
+    <Show when={info()}>
+      <span data-slot="olivia-row-meta" data-running={running() ? "" : undefined}>
+        <Show when={running()}>
+          <span data-slot="olivia-row-live" aria-hidden="true" />
+        </Show>
+        <Show when={spend() > 0}>
+          <span data-slot="olivia-row-cost" title="Session spend">
+            ${spend() < 0.01 ? "<0.01" : spend().toFixed(2)}
+          </span>
+        </Show>
+      </span>
+    </Show>
+  )
+}
 export function OliviaSidebar() {
   // The build channel, not a fixed word: a release build carries no channel badge at all.
   const channel = import.meta.env.VITE_OPENCODE_CHANNEL ?? "dev"
@@ -216,6 +265,7 @@ export function OliviaSidebar() {
                             {label(tab)}
                           </span>
                         </button>
+                        <OliviaRowMeta tab={tab} />
                         <button
                           type="button"
                           data-slot="olivia-row-close"
