@@ -909,13 +909,20 @@ export function createBrowserPage(
         break
       case "scroll": {
         const bounds = view.getBounds()
-        await cdp.send("Input.dispatchMouseEvent", {
-          type: "mouseWheel",
-          x: bounds.width / 2,
-          y: bounds.height / 2,
-          deltaX: action.deltaX ?? 0,
-          deltaY: action.deltaY,
-        })
+        // A wheel event has no result worth waiting forever for, and a hidden
+        // WebContentsView can hold its acknowledgement until the whole turn
+        // times out (observed: a 60 s hang scrolling a background tab). The
+        // dispatch is bounded; the next snapshot shows whether the page moved.
+        await bounded(
+          cdp.send("Input.dispatchMouseEvent", {
+            type: "mouseWheel",
+            x: bounds.width / 2,
+            y: bounds.height / 2,
+            deltaX: action.deltaX ?? 0,
+            deltaY: action.deltaY,
+          }),
+          5_000,
+        )
         break
       }
 
@@ -1272,6 +1279,29 @@ export function createBrowserPage(
       )
 
     return object.object.objectId
+  }
+
+  /**
+   * Runs a promise against a deadline. Resolves undefined when the deadline
+   * wins; the losing promise is consumed so a late rejection is not unhandled.
+   */
+  async function bounded<Value>(promise: Promise<Value>, ms: number): Promise<Value | undefined> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const settled = promise.then(
+      (value) => ({ ok: true as const, value }),
+      (error: unknown) => ({ ok: false as const, error }),
+    )
+    const expired = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), ms)
+    })
+    try {
+      const result = await Promise.race([settled, expired])
+      if (result === undefined) return undefined
+      if (!result.ok) throw result.error
+      return result.value
+    } finally {
+      clearTimeout(timer)
+    }
   }
 
   async function rect(element: Element, scroll = false) {
