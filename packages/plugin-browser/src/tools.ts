@@ -85,16 +85,35 @@ export const register = Effect.fn("BrowserTools.register")(function* (
           Effect.gen(function* () {
             const engine = input.engine ?? "duckduckgo"
             const limit = Math.min(Math.max(1, Math.trunc(input.limit ?? 8)), 10)
+            const address = BrowserSearch.engineUrl(engine, input.query)
+            const host = (value: string) => {
+              try {
+                return new URL(value).host
+              } catch {
+                return ""
+              }
+            }
 
-            // The page is opened first and its real tab id is used after: an
-            // engine can redirect, and evaluating in the id we guessed would
-            // run against the wrong document.
-            const opened = yield* connection.target(tool.sessionID, {
-              type: "tabs.open",
-              url: BrowserSearch.engineUrl(engine, input.query),
-            })
-            const page = yield* opened.request([])
-            const tab = yield* Schema.decodeUnknownEffect(Browser.Tab)(page.value)
+            // Reuse a tab already sitting on this engine instead of piling one
+            // per search; a fresh one is opened only when none matches. The
+            // real tab id is always read back: an engine redirects, and
+            // evaluating in a guessed id would run against the wrong document.
+            const listed = yield* connection.target(tool.sessionID, { type: "tabs.list" })
+            const inventory = yield* Schema.decodeUnknownEffect(Browser.State)((yield* listed.request([])).value)
+            const existing = inventory.tabs.find((entry) => host(entry.url) === host(address))
+
+            let tab: Browser.Tab
+            if (existing) {
+              const navigated = yield* connection.target(tool.sessionID, {
+                type: "navigate",
+                tabID: existing.id,
+                url: address,
+              })
+              tab = yield* Schema.decodeUnknownEffect(Browser.Tab)((yield* navigated.request([])).value)
+            } else {
+              const opened = yield* connection.target(tool.sessionID, { type: "tabs.open", url: address })
+              tab = yield* Schema.decodeUnknownEffect(Browser.Tab)((yield* opened.request([])).value)
+            }
 
             const evaluated = yield* connection.target(tool.sessionID, {
               type: "evaluate",
