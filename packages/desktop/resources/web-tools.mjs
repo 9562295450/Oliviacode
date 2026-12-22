@@ -22,6 +22,10 @@ const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"]
 /** Hard ceilings. A hostile or broken upstream must fail, not hang the engine's tool call. */
 const LIMITS = {
   searchTimeoutMs: 15_000,
+  /** One provider's slice of the chain; a blocked engine fails here, not in the whole search. */
+  providerTimeoutMs: 8_000,
+  /** The whole chain. Past this the search answers with whatever it has and what failed. */
+  chainTimeoutMs: 25_000,
   fetchTimeoutMs: 20_000,
   maxResults: 10,
   maxBytes: 1_048_576,
@@ -31,9 +35,16 @@ const LIMITS = {
 }
 
 const DEFAULT_CONFIG = {
-  search: { provider: "none", baseUrl: "", apiKey: "", maxResults: 8 },
+  search: { provider: "none", baseUrl: "", apiKey: "", maxResults: 8, providers: [] },
   fetch: { maxBytes: LIMITS.maxBytes, maxChars: LIMITS.maxChars },
 }
+
+/**
+ * Engines that need no key, in the order they are tried after the configured
+ * ones. They are public HTML pages, so any of them can rate-limit or bot-check
+ * a given network; the chain is what makes that survivable.
+ */
+const KEYLESS_CHAIN = ["duckduckgo", "bing", "mojeek"]
 
 function log(message, detail) {
   process.stderr.write(`[web-tools] ${message}${detail ? ` ${JSON.stringify(detail)}` : ""}\n`)
@@ -56,6 +67,15 @@ function loadConfig() {
         baseUrl: typeof search.baseUrl === "string" ? search.baseUrl.replace(/\/+$/, "") : "",
         apiKey: typeof search.apiKey === "string" ? search.apiKey : "",
         maxResults: clampInt(search.maxResults, 1, LIMITS.maxResults, 8),
+        providers: Array.isArray(search.providers)
+          ? search.providers
+              .filter((entry) => entry && typeof entry.provider === "string")
+              .map((entry) => ({
+                provider: entry.provider,
+                baseUrl: typeof entry.baseUrl === "string" ? entry.baseUrl.replace(/\/+$/, "") : "",
+                apiKey: typeof entry.apiKey === "string" ? entry.apiKey : "",
+              }))
+          : [],
       },
       fetch: {
         maxBytes: clampInt(fetch.maxBytes, 1_024, LIMITS.maxBytes, LIMITS.maxBytes),
@@ -257,6 +277,8 @@ async function fetchDocument(rawUrl, limits) {
         contentType: contentType || "unknown",
         title: isHtml ? titleOf(body) : "",
         text: isHtml ? htmlToText(body) : body.trim(),
+        // Search adapters parse result markup, so the raw document travels too.
+        html: isHtml ? body : "",
         truncated: false,
       }
     } finally {
@@ -351,6 +373,226 @@ const ADAPTERS = {
     })
     return normaliseResults(body.results ?? [], limit)
   },
+
+  async duckduckgo(_search, query, limit) {
+    const page = await fetchDocument(`${KEYLESS_BASE.duckduckgo}?q=${encodeURIComponent(query)}`, DEFAULT_CONFIG.fetch)
+    // A challenge page is not an empty result set: say so, and let the chain
+    // move on (or the agent use the real browser, which is not challenged).
+    if (/anomaly-modal|challenge-form|bots use DuckDuckGo/i.test(page.html))
+      throw new Error("DuckDuckGo returned a bot challenge; use the browser tools for this query")
+    return parseRows(
+      page.html,
+      limit,
+      /<div[^>]+class="[^"]*result__body[^"]*"[\s\S]*?(?=<div[^>]+class="[^"]*result__body|$)/gi,
+      /<a[^>]+class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i,
+      /class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/(?:a|div|span)>/i,
+      decodeDuckUrl,
+    )
+  },
+
+  async bing(_search, query, limit) {
+    const page = await fetchDocument(`${KEYLESS_BASE.bing}?q=${encodeURIComponent(query)}`, DEFAULT_CONFIG.fetch)
+    return parseRows(
+      page.html,
+      limit,
+      /<li class="b_algo"[\s\S]*?(?=<li class="b_algo"|<\/ol>|$)/gi,
+      /<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i,
+      /<p[^>]*>([\s\S]*?)<\/p>/i,
+      decodeBingUrl,
+    )
+  },
+
+  async mojeek(_search, query, limit) {
+    const page = await fetchDocument(`${KEYLESS_BASE.mojeek}?q=${encodeURIComponent(query)}`, DEFAULT_CONFIG.fetch)
+    return parseRows(
+      page.html,
+      limit,
+      /<li>\s*<h2[\s\S]*?(?=<li>|<\/ul>|$)/gi,
+      /<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i,
+      /<p class="s"[^>]*>([\s\S]*?)<\/p>/i,
+    )
+  },
+}
+
+const KEYLESS_BASE = {
+  duckduckgo: "https://html.duckduckgo.com/html/",
+  bing: "https://www.bing.com/search",
+  mojeek: "https://www.mojeek.com/search",
+}
+
+function stripTags(html) {
+  return decodeEntities(String(html ?? "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim()
+}
+
+/** DuckDuckGo links are wrapped in a redirect; `uddg` is the real target. */
+function decodeDuckUrl(href) {
+  try {
+    const url = new URL(decodeEntities(href), "https://duckduckgo.com")
+    return url.searchParams.get("uddg") ?? url.toString()
+  } catch {
+    return href
+  }
+}
+
+/**
+ * Bing wraps every result in `/ck/a?...&u=a1<base64url target>`.
+ * The `a1` prefix is a version marker; the rest decodes to the URL.
+ */
+function decodeBingUrl(href) {
+  try {
+    const url = new URL(decodeEntities(href))
+    if (!url.hostname.endsWith("bing.com")) return url.toString()
+    const target = url.searchParams.get("u")
+    if (!target) return url.toString()
+    const raw = (target.startsWith("a1") ? target.slice(2) : target).replace(/-/g, "+").replace(/_/g, "/")
+    const decoded = Buffer.from(raw + "=".repeat((4 - (raw.length % 4)) % 4), "base64").toString("utf8")
+    return /^https?:\/\//i.test(decoded) ? decoded : url.toString()
+  } catch {
+    return href
+  }
+}
+
+/** One engine's result page, read tolerantly: a changed template yields fewer rows, not a crash. */
+function parseRows(html, limit, blocks, link, snippet, cleanUrl) {
+  const rows = []
+  if (!html) return rows
+
+  for (const match of html.matchAll(blocks)) {
+    const block = match[0]
+    const found = link.exec(block)
+    if (!found) continue
+    const url = cleanUrl ? cleanUrl(found[1]) : decodeEntities(found[1])
+    const title = stripTags(found[2])
+    const text = snippet ? stripTags(snippet.exec(block)?.[1] ?? "") : ""
+    if (!url || !title) continue
+    rows.push({ title: title.slice(0, 300), url, snippet: text.slice(0, 600) })
+    if (rows.length >= limit) break
+  }
+  return rows
+}
+
+/* --------------------------------------------------------------------------------------------
+ * The chain
+ *
+ * One engine is a single point of failure: keyless backends rate-limit, a
+ * network gets bot-checked, a local service stops running. The chain tries
+ * the configured providers first and the keyless engines after them, in
+ * parallel waves, and remembers which ones just failed so a dead provider is
+ * rested instead of costing every search its timeout.
+ * ------------------------------------------------------------------------------------------ */
+
+const REST_MS = 60_000
+const FAILURES_TO_REST = 2
+const health = new Map()
+
+function resting(provider, now = Date.now()) {
+  const entry = health.get(provider)
+  return !!entry && entry.restUntil > now
+}
+
+function recordProvider(provider, ok, now = Date.now()) {
+  const entry = health.get(provider) ?? { failures: 0, restUntil: 0 }
+  if (ok) {
+    health.set(provider, { failures: 0, restUntil: 0 })
+    return
+  }
+  const failures = entry.failures + 1
+  health.set(provider, { failures, restUntil: failures >= FAILURES_TO_REST ? now + REST_MS : 0 })
+}
+
+/** The configured entries first, then every keyless engine that is not already in the list. */
+function searchChain(search) {
+  const entries = search.providers.map((entry) => ({ ...entry }))
+  if (search.provider !== "none" && !entries.some((entry) => entry.provider === search.provider))
+    entries.unshift({ provider: search.provider, baseUrl: search.baseUrl, apiKey: search.apiKey })
+  for (const provider of KEYLESS_CHAIN)
+    if (!entries.some((entry) => entry.provider === provider))
+      entries.push({ provider, baseUrl: "", apiKey: "" })
+  return entries.filter((entry) => ADAPTERS[entry.provider])
+}
+
+function withTimeout(promise, ms, name) {
+  let timer
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${name} timed out after ${Math.round(ms / 1000)}s`)), ms)
+  })
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
+}
+
+/**
+ * One wave, settled early: as soon as a provider has filled the limit the rest
+ * of the wave is no longer worth waiting for. The slower requests keep running
+ * in the background only to record their health; their rows are not used.
+ */
+function runWave(wave, query, limit) {
+  return new Promise((resolve) => {
+    const answers = []
+    const errors = []
+    let rowCount = 0
+    let settled = 0
+    let done = false
+
+    const finish = () => {
+      if (done) return
+      done = true
+      resolve({ answers: [...answers], errors: [...errors] })
+    }
+
+    for (const entry of wave) {
+      withTimeout(ADAPTERS[entry.provider](entry, query, limit), LIMITS.providerTimeoutMs, entry.provider)
+        .then((value) => {
+          recordProvider(entry.provider, true)
+          rowCount += value.length
+          if (value.length) answers.push({ provider: entry.provider, rows: value })
+        })
+        .catch((error) => {
+          recordProvider(entry.provider, false)
+          errors.push(`${entry.provider}: ${error instanceof Error ? error.message : String(error)}`)
+        })
+        .finally(() => {
+          settled += 1
+          if (settled === wave.length || rowCount >= limit) finish()
+        })
+    }
+  })
+}
+
+/**
+ * Run the chain until enough rows exist or the budget is spent. A wave is
+ * three providers in parallel: fast enough that a working engine answers in
+ * about a second, small enough that a blocked network is not hammered.
+ */
+async function runSearch(chain, query, limit) {
+  const now = Date.now()
+  const deadline = now + LIMITS.chainTimeoutMs
+  const results = new Map()
+  const answered = []
+  const errors = []
+  const usable = []
+
+  for (const entry of chain) {
+    if (resting(entry.provider, now)) errors.push(`${entry.provider}: resting after repeated failures`)
+    else usable.push(entry)
+  }
+
+  for (let start = 0; start < usable.length && results.size < limit; start += 3) {
+    if (Date.now() > deadline) {
+      errors.push("chain: out of time")
+      break
+    }
+    const wave = usable.slice(start, start + 3)
+    const settled = await runWave(wave, query, limit)
+    errors.push(...settled.errors)
+    for (const answer of settled.answers) {
+      if (!answered.includes(answer.provider)) answered.push(answer.provider)
+      for (const row of answer.rows) {
+        if (results.has(row.url) || results.size >= limit) continue
+        results.set(row.url, row)
+      }
+    }
+  }
+
+  return { results: [...results.values()], answered, errors }
 }
 
 /* --------------------------------------------------------------------------------------------
@@ -362,7 +604,7 @@ const TOOLS = [
     name: "web_search",
     title: "Search the web",
     description:
-      "Search the open web and return ranked results with title, URL and snippet. Use it first for anything current; follow up with web_fetch on the URLs worth reading.",
+      "Search the open web and return ranked results with title, URL and snippet. Tries every configured provider and then keyless engines, so one blocked backend does not fail the search. Use it first for anything current; follow up with web_fetch on the URLs worth reading. For pages that need clicking, scrolling or a sign-in, open them with the browser tools instead.",
     inputSchema: {
       type: "object",
       properties: {
@@ -406,27 +648,21 @@ async function callTool(name, args) {
     if (!query) return errorResult("web_search needs a query.")
     if (query.length > LIMITS.maxQueryChars) return errorResult(`Query longer than ${LIMITS.maxQueryChars} characters.`)
 
-    const provider = config.search.provider
-    const adapter = ADAPTERS[provider]
-    if (!adapter)
-      return errorResult(
-        provider === "none"
-          ? "Web search is not configured. Fill in search.provider and search.baseUrl in web-tools.json, then restart the app."
-          : `Unknown search.provider "${provider}". Supported: ${Object.keys(ADAPTERS).join(", ")}.`,
-      )
-
     const limit = clampInt(args.count, 1, LIMITS.maxResults, config.search.maxResults)
+    const chain = searchChain(config.search)
+    if (chain.length === 0)
+      return errorResult(`No usable search provider. Supported: ${Object.keys(ADAPTERS).join(", ")}.`)
 
-    try {
-      const results = await adapter(config.search, query, limit)
-      if (results.length === 0) return textResult(`No results for "${query}".`)
-      const body = results
-        .map((row, index) => `${index + 1}. ${row.title || row.url}\n   ${row.url}\n   ${row.snippet}`)
-        .join("\n\n")
-      return textResult(`${results.length} result${results.length === 1 ? "" : "s"} for "${query}" via ${provider}:\n\n${body}`)
-    } catch (error) {
-      return errorResult(`Search failed: ${error instanceof Error ? error.message : String(error)}`)
-    }
+    const run = await runSearch(chain, query, limit)
+    if (run.results.length === 0)
+      return errorResult(`Search failed on every provider for "${query}":\n${run.errors.join("\n")}`)
+
+    const body = run.results
+      .map((row, index) => `${index + 1}. ${row.title || row.url}\n   ${row.url}\n   ${row.snippet}`)
+      .join("\n\n")
+    return textResult(
+      `${run.results.length} result${run.results.length === 1 ? "" : "s"} for "${query}" via ${run.answered.join(", ")}:\n\n${body}`,
+    )
   }
 
   if (name === "web_fetch") {
@@ -454,6 +690,25 @@ async function callTool(name, args) {
   }
 
   return errorResult(`Unknown tool: ${name}`)
+}
+
+/* --------------------------------------------------------------------------------------------
+ * Terminal self-test
+ *
+ * `--search "<query>"` runs the same chain the tool runs and prints its answer,
+ * so the search can be checked from a shell without starting the app.
+ * ------------------------------------------------------------------------------------------ */
+
+const searchFlag = process.argv.indexOf("--search")
+if (searchFlag !== -1) {
+  const query = process.argv[searchFlag + 1] ?? ""
+  const config = loadConfig()
+  const chain = searchChain(config.search)
+  const run = await runSearch(chain, query, config.search.maxResults)
+  process.stdout.write(
+    `${JSON.stringify({ query, providers: chain.map((entry) => entry.provider), ...run }, null, 2)}\n`,
+  )
+  process.exit(0)
 }
 
 /* --------------------------------------------------------------------------------------------
