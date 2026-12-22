@@ -830,7 +830,10 @@ export function createBrowserPage(
         await click(target(action.ref), action.button ?? "left", action.count ?? 1, action.modifiers)
         break
       case "hover":
-        await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...(await point(target(action.ref))) })
+        await bounded(
+          cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...(await point(target(action.ref))) }),
+          5_000,
+        )
         break
       case "drag": {
         const source = target(action.from)
@@ -1304,34 +1307,20 @@ export function createBrowserPage(
     }
   }
 
-  async function rect(element: Element, scroll = false) {
-    if (scroll) {
-      await cdp.send("DOM.scrollIntoViewIfNeeded", { backendNodeId: element.backendID }, element.sessionID)
-      // Force a compositor update after scrolling. requestAnimationFrame can
-      // stall in a hidden WebContentsView, even with background throttling off.
-      await contents.capturePage(undefined, { stayHidden: false, stayAwake: true })
-    }
+  const bounds = Schema.Struct({ x: Schema.Finite, y: Schema.Finite, width: Schema.Finite, height: Schema.Finite })
 
-    const bounds = Schema.Struct({ x: Schema.Finite, y: Schema.Finite, width: Schema.Finite, height: Schema.Finite })
-
-    const value = {
-      ...Schema.decodeUnknownSync(bounds)(
-        await call(
-          element,
-          "function() { const r = this.getBoundingClientRect(); return {x:r.x,y:r.y,width:r.width,height:r.height}; }",
-        ),
-      ),
-    }
-
+  /** Frame-local box to the top-level viewport the input events are sent in. */
+  async function toTopLevel(element: Element, box: typeof bounds.Type) {
     const tree = await frames()
-    let frame = tree.find((frame) => frame.id === element.frameID)
+    let frame = tree.find((item) => item.id === element.frameID)
+    let value = { ...box }
 
     while (frame?.parentID) {
       const parent = { frameID: frame.parentID, sessionID: sessionFor(frame.parentID, tree) }
       const owner = await cdp.send("DOM.getFrameOwner", { frameId: frame.id }, parent.sessionID)
 
       // A CSS transform on the iframe scales its content box; the child's own coordinates are unscaled.
-      const box = Schema.decodeUnknownSync(
+      const ownerBox = Schema.decodeUnknownSync(
         Schema.Struct({ ...bounds.fields, scaleX: Schema.Finite, scaleY: Schema.Finite }),
       )(
         await call(
@@ -1340,14 +1329,40 @@ export function createBrowserPage(
         ),
       )
 
-      value.x = box.x + value.x * box.scaleX
-      value.y = box.y + value.y * box.scaleY
-      value.width *= box.scaleX
-      value.height *= box.scaleY
+      value = {
+        x: ownerBox.x + value.x * ownerBox.scaleX,
+        y: ownerBox.y + value.y * ownerBox.scaleY,
+        width: value.width * ownerBox.scaleX,
+        height: value.height * ownerBox.scaleY,
+      }
       frame = tree.find((item) => item.id === frame?.parentID)
     }
 
     return value
+  }
+
+  async function rect(element: Element, scroll = false) {
+    if (scroll) {
+      await bounded(
+        cdp.send("DOM.scrollIntoViewIfNeeded", { backendNodeId: element.backendID }, element.sessionID),
+        5_000,
+      )
+      // Force a compositor update after scrolling. requestAnimationFrame can
+      // stall in a hidden WebContentsView, even with background throttling off,
+      // and so can capturePage itself: bound it, since the coordinates below
+      // are read from the DOM and are already correct after the scroll.
+      await bounded(contents.capturePage(undefined, { stayHidden: false, stayAwake: true }), 3_000)
+    }
+
+    return toTopLevel(
+      element,
+      Schema.decodeUnknownSync(bounds)(
+        await call(
+          element,
+          "function() { const r = this.getBoundingClientRect(); return {x:r.x,y:r.y,width:r.width,height:r.height}; }",
+        ),
+      ),
+    )
   }
 
   // Same-process child frames have no CDP target of their own; the nearest ancestor with one owns them.
@@ -1359,32 +1374,61 @@ export function createBrowserPage(
     return id ? sessions.get(id) : undefined
   }
 
+  /**
+   * The point to click. The geometric centre is a guess: an overlay, a sticky
+   * header or a cookie banner can sit on it and receive the click instead. The
+   * page is asked which candidate point actually resolves to this element, and
+   * the first that does is used. When none does (or the frame cannot answer)
+   * the centre is kept, which is exactly the old behaviour.
+   */
   async function point(element: Element) {
     const box = await rect(element, true)
+    const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
 
-    return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    try {
+      const hit = Schema.decodeUnknownSync(Schema.NullOr(Schema.Struct({ x: Schema.Finite, y: Schema.Finite })))(
+        await call(
+          element,
+          "function() { const r = this.getBoundingClientRect(); const left = Math.max(r.left, 0), top = Math.max(r.top, 0); const right = Math.min(r.right, innerWidth), bottom = Math.min(r.bottom, innerHeight); if (right - left < 2 || bottom - top < 2) return null; for (const fy of [0.5, 0.25, 0.75, 0.1, 0.9]) for (const fx of [0.5, 0.25, 0.75, 0.1, 0.9]) { const x = left + (right - left) * fx; const y = top + (bottom - top) * fy; const e = document.elementFromPoint(x, y); if (e && (e === this || this.contains(e))) return { x, y }; } return null; }",
+        ),
+      )
+
+      if (hit) return toTopLevel(element, { ...hit, width: 0, height: 0 })
+    } catch {
+      // Fall through to the centre.
+    }
+
+    return center
   }
 
   async function click(element: Element, button = "left", count = 1, modifiers: readonly string[] = []) {
     const position = await point(element)
     const flags = modifiers.reduce((mask, key) => mask | ({ Alt: 1, Control: 2, Meta: 4, Shift: 8 }[key] ?? 0), 0)
-    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...position, modifiers: flags })
+    // Input dispatches are bounded like the wheel: a hidden view can withhold
+    // the acknowledgement, and the click has already been delivered by then.
+    await bounded(cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...position, modifiers: flags }), 5_000)
 
     for (let clickCount = 1; clickCount <= count; clickCount++) {
-      await cdp.send("Input.dispatchMouseEvent", {
-        type: "mousePressed",
-        ...position,
-        button,
-        clickCount,
-        modifiers: flags,
-      })
-      await cdp.send("Input.dispatchMouseEvent", {
-        type: "mouseReleased",
-        ...position,
-        button,
-        clickCount,
-        modifiers: flags,
-      })
+      await bounded(
+        cdp.send("Input.dispatchMouseEvent", {
+          type: "mousePressed",
+          ...position,
+          button,
+          clickCount,
+          modifiers: flags,
+        }),
+        5_000,
+      )
+      await bounded(
+        cdp.send("Input.dispatchMouseEvent", {
+          type: "mouseReleased",
+          ...position,
+          button,
+          clickCount,
+          modifiers: flags,
+        }),
+        5_000,
+      )
     }
   }
 
@@ -1416,7 +1460,7 @@ export function createBrowserPage(
     await key(process.platform === "darwin" ? "Meta+A" : "Control+A")
     await key("Backspace")
     abortError(signal)
-    await cdp.send("Input.insertText", { text: value })
+    await bounded(cdp.send("Input.insertText", { text: value }), 5_000)
   }
 
   async function select(element: Element, values: readonly string[]) {
@@ -1496,8 +1540,8 @@ export function createBrowserPage(
     const event = { key: key === "Space" ? " " : key, windowsVirtualKeyCode: code, modifiers }
     const params = text !== undefined && !(modifiers & 6) ? { ...event, text } : event
 
-    await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", ...params })
-    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...params })
+    await bounded(cdp.send("Input.dispatchKeyEvent", { type: "keyDown", ...params }), 5_000)
+    await bounded(cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...params }), 5_000)
   }
 
   async function snapshot(action: Extract<Browser.Action, { type: "snapshot" | "find" }>) {
