@@ -108,12 +108,25 @@ export function NewSessionView(props: {
         <div
           data-slot="new-session-stage"
           class="absolute inset-x-0 top-0 flex items-center justify-center overflow-y-auto px-6 py-8"
+          // The stage answers the pointer: the visual shifts a few pixels
+          // against it (parallax) and its orbits spin faster while hovered.
+          // Written as CSS variables so the paint stays on the compositor.
+          onPointerMove={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect()
+            event.currentTarget.style.setProperty("--stage-x", (((event.clientX - rect.left) / rect.width - 0.5) * 2).toFixed(3))
+            event.currentTarget.style.setProperty("--stage-y", (((event.clientY - rect.top) / rect.height - 0.5) * 2).toFixed(3))
+          }}
+          onPointerLeave={(event) => {
+            event.currentTarget.style.setProperty("--stage-x", "0")
+            event.currentTarget.style.setProperty("--stage-y", "0")
+          }}
         >
           <section data-slot="new-session-welcome" class="w-full max-w-[880px]">
             <div data-slot="new-session-visual" aria-hidden="true">
               <span data-slot="new-session-orbit" />
               <span data-slot="new-session-orbit" data-orbit="outer" />
               <span data-slot="new-session-orbit-dot" />
+              <span data-slot="new-session-orbit-dot" data-dot="outer" />
               <span data-slot="new-session-mark"><OwlMark size={32} /></span>
             </div>
             <div data-slot="new-session-masthead">

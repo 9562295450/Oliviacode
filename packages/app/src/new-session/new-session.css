@@ -43,6 +43,9 @@
   animation: new-session-arrive 620ms var(--owl-ease-out) both;
 }
 
+/* The stage answers the pointer: a few pixels of parallax, and orbits that
+   spin faster under the cursor. Both are transform/opacity only, so they stay
+   on the compositor; the variables are set by the stage's pointer handler. */
 [data-slot="new-session-visual"] {
   position: relative;
   display: grid;
@@ -51,7 +54,33 @@
   height: 62px;
   margin-bottom: 13px;
   color: var(--owl-violet-soft);
+  transform: translate3d(calc(var(--stage-x, 0) * 8px), calc(var(--stage-y, 0) * 6px), 0)
+    rotate(calc(var(--stage-x, 0) * 2deg));
+  transition: transform 180ms var(--owl-velvet);
   animation: new-session-mark-in 720ms var(--owl-ease-out) both;
+  will-change: transform;
+}
+
+[data-slot="new-session-visual"]:hover [data-slot="new-session-orbit"] {
+  animation-duration: 4.5s;
+}
+
+[data-slot="new-session-visual"]:hover [data-slot="new-session-orbit"][data-orbit="outer"] {
+  animation-duration: 7s;
+}
+
+[data-slot="new-session-orbit-dot"][data-dot="outer"] {
+  inset: auto 8px 10px auto;
+  background: var(--owl-aurora-cyan);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--owl-aurora-cyan) 70%, transparent);
+  animation-delay: 1.4s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="new-session-visual"] {
+    transform: none;
+    transition: none;
+  }
 }
 
 [data-slot="new-session-mark"] {
