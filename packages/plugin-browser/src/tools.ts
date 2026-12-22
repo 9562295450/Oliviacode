@@ -8,6 +8,7 @@ import type { BrowserConnection } from "./connection.js"
 import { BrowserFiles } from "./files.js"
 import { Browser } from "./rpc.js"
 import { BrowserSkill } from "./skill.js"
+import { BrowserSearch } from "./search.js"
 
 export const register = Effect.fn("BrowserTools.register")(function* (
   ctx: Pick<Context, "tool" | "skill" | "location">,
@@ -55,6 +56,78 @@ export const register = Effect.fn("BrowserTools.register")(function* (
           // The selected schema owns this correlation; the heterogeneous registry erases it.
           execute: (input, tool) => execute(operation, { ...input, type: operation.name } as Browser.Action, tool),
         })
+      })
+    })
+    .pipe(Effect.orDie)
+
+  // One schema for the contract and for the value: decoding before returning
+  // makes the result the schema's exact type instead of a lookalike.
+  const SearchOutput = Schema.Struct({
+    engine: Schema.Literals(BrowserSearch.engineNames),
+    results: Schema.Array(Schema.Struct({ title: Schema.String, url: Schema.String, snippet: Schema.String })),
+    tab: Browser.Tab,
+  })
+
+  yield* ctx.tool
+    .transform((editor) => {
+      editor.add({
+        name: "search",
+        description:
+          "Search the web in this browser: opens the engine's results page as a tab, reads the results from inside the page, and leaves the tab open so the user can watch and you can click through with its refs.",
+        input: Schema.Struct({
+          query: Schema.String,
+          engine: Schema.optional(Schema.Literals(BrowserSearch.engineNames)),
+          limit: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10 }))),
+        }),
+        output: SearchOutput,
+        options: { namespace: "browser", permission: "browser", codemode: true },
+        execute: (input, tool) =>
+          Effect.gen(function* () {
+            const engine = input.engine ?? "duckduckgo"
+            const limit = Math.min(Math.max(1, Math.trunc(input.limit ?? 8)), 10)
+
+            // The page is opened first and its real tab id is used after: an
+            // engine can redirect, and evaluating in the id we guessed would
+            // run against the wrong document.
+            const opened = yield* connection.target(tool.sessionID, {
+              type: "tabs.open",
+              url: BrowserSearch.engineUrl(engine, input.query),
+            })
+            const page = yield* opened.request([])
+            const tab = yield* Schema.decodeUnknownEffect(Browser.Tab)(page.value)
+
+            const evaluated = yield* connection.target(tool.sessionID, {
+              type: "evaluate",
+              tabID: tab.id,
+              script: BrowserSearch.extractScript(engine, limit),
+            })
+            const answer = yield* evaluated.request([])
+            const value = yield* Schema.decodeUnknownEffect(Schema.Struct({ value: Schema.Json }))(answer.value)
+            const results = BrowserSearch.normalizeHits(value.value, limit)
+
+            const output = yield* Schema.decodeUnknownEffect(SearchOutput)({ engine, results, tab })
+            return output
+          }).pipe(
+            // The tool result shape: the typed output plus the one line the
+            // model reads. A failure goes through the error channel, never as
+            // an empty result set.
+            Effect.map((output) => ({
+              output,
+              content: [
+                {
+                  type: "text" as const,
+                  text: output.results.length
+                    ? `${output.results.length} result${output.results.length === 1 ? "" : "s"} for "${input.query}" via ${output.engine}. The tab stays open for clicks.`
+                    : `No results were read for "${input.query}" via ${output.engine}. The tab stays open; read it with browser.snapshot.`,
+                },
+              ],
+            })),
+            Effect.mapError((error) =>
+              error instanceof Tool.Error
+                ? error
+                : new Tool.Error({ message: "Browser search failed; the page may not have loaded.", error }),
+            ),
+          ),
       })
     })
     .pipe(Effect.orDie)

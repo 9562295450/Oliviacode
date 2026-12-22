@@ -10,7 +10,10 @@ export * as BrowserSearch from "./search.js"
  * interaction refs.
  */
 
-export type SearchEngine = "duckduckgo" | "bing" | "google"
+/** The engines we know how to read, as a literal tuple so schemas can name them. */
+export const engineNames = ["duckduckgo", "bing", "google"] as const
+
+export type SearchEngine = (typeof engineNames)[number]
 
 export type SearchHit = {
   readonly title: string
@@ -38,7 +41,7 @@ const ENGINES: Record<SearchEngine, { readonly home: string; readonly anchors: s
   }
 
 export function engines(): SearchEngine[] {
-  return Object.keys(ENGINES) as SearchEngine[]
+  return engineNames.filter((engine) => engine in ENGINES)
 }
 
 /** The results page for a query. The engine's own host is the one the browser already trusts. */
