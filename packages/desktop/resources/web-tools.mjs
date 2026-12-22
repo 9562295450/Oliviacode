@@ -604,7 +604,7 @@ const TOOLS = [
     name: "web_search",
     title: "Search the web",
     description:
-      "Search the open web and return ranked results with title, URL and snippet. Tries every configured provider and then keyless engines, so one blocked backend does not fail the search. Use it first for anything current; follow up with web_fetch on the URLs worth reading. For pages that need clicking, scrolling or a sign-in, open them with the browser tools instead.",
+      "Search the open web and return ranked results with title, URL and snippet. Tries every configured provider and then keyless engines, so one blocked backend does not fail the search. Use it first for anything current; follow up with web_fetch on the URLs worth reading. If it fails or the engines bot-check it, browser.search runs the same search in the real in-app browser. For pages that need clicking, scrolling or a sign-in, open them with the browser tools instead.",
     inputSchema: {
       type: "object",
       properties: {
@@ -655,7 +655,9 @@ async function callTool(name, args) {
 
     const run = await runSearch(chain, query, limit)
     if (run.results.length === 0)
-      return errorResult(`Search failed on every provider for "${query}":\n${run.errors.join("\n")}`)
+      return errorResult(
+        `Search failed on every provider for "${query}":\n${run.errors.join("\n")}\nIf a browser is attached, browser.search runs the engine in the real in-app browser instead.`,
+      )
 
     const body = run.results
       .map((row, index) => `${index + 1}. ${row.title || row.url}\n   ${row.url}\n   ${row.snippet}`)
