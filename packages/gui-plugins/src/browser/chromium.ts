@@ -1307,10 +1307,11 @@ export function createBrowserPage(
     }
   }
 
-  const bounds = Schema.Struct({ x: Schema.Finite, y: Schema.Finite, width: Schema.Finite, height: Schema.Finite })
+  type Box = { x: number; y: number; width: number; height: number }
+  const boxFields = { x: Schema.Finite, y: Schema.Finite, width: Schema.Finite, height: Schema.Finite }
 
   /** Frame-local box to the top-level viewport the input events are sent in. */
-  async function toTopLevel(element: Element, box: typeof bounds.Type) {
+  async function toTopLevel(element: Element, box: Box): Promise<Box> {
     const tree = await frames()
     let frame = tree.find((item) => item.id === element.frameID)
     let value = { ...box }
@@ -1321,7 +1322,7 @@ export function createBrowserPage(
 
       // A CSS transform on the iframe scales its content box; the child's own coordinates are unscaled.
       const ownerBox = Schema.decodeUnknownSync(
-        Schema.Struct({ ...bounds.fields, scaleX: Schema.Finite, scaleY: Schema.Finite }),
+        Schema.Struct({ ...boxFields, scaleX: Schema.Finite, scaleY: Schema.Finite }),
       )(
         await call(
           { backendID: owner.backendNodeId, ...parent },
@@ -1356,7 +1357,7 @@ export function createBrowserPage(
 
     return toTopLevel(
       element,
-      Schema.decodeUnknownSync(bounds)(
+      Schema.decodeUnknownSync(Schema.Struct(boxFields))(
         await call(
           element,
           "function() { const r = this.getBoundingClientRect(); return {x:r.x,y:r.y,width:r.width,height:r.height}; }",
