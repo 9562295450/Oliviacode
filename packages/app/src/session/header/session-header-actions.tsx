@@ -24,6 +24,11 @@ export function SessionReviewToggle(props: { onToggle: () => void; glyph?: (fill
         reviewOpened: view().side.opened(),
         onReviewToggle: props.onToggle,
         reviewGlyph: props.glyph,
+        // The browser lives in the same side region, so this is the same
+        // toggle with its own face: one click shows what the model is doing.
+        browserLabel: language.t("command.browser.toggle"),
+        browserOpened: view().side.opened(),
+        onBrowserToggle: () => view().side.toggle(),
       }}
     />
   )
@@ -37,11 +42,30 @@ export type SessionHeaderActionsState = {
   onReviewToggle: () => void
   /** Draws the glyph's pane fill from a ref the caller scales as the panel moves; otherwise it follows the state. */
   reviewGlyph?: (fill: SVGPathElement) => void
+  /** The browser button: same side region, its own icon and tooltip. */
+  browserLabel?: string
+  browserOpened?: boolean
+  onBrowserToggle?: () => void
 }
 
 export function SessionHeaderActions(props: { state: SessionHeaderActionsState }) {
   return (
     <div class="flex items-center gap-2">
+      <Show when={props.state.browserLabel && props.state.onBrowserToggle}>
+        <Tooltip class="shrink-0" placement="bottom" value={props.state.browserLabel!}>
+          <IconButton
+            type="button"
+            variant="ghost-muted"
+            size="large"
+            class="shrink-0"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => props.state.onBrowserToggle?.()}
+            aria-label={props.state.browserLabel}
+            aria-expanded={props.state.browserOpened}
+            icon={<Icon name="globe" />}
+          />
+        </Tooltip>
+      </Show>
       <Show when={props.state.reviewVisible}>
         <Tooltip
           class="shrink-0"

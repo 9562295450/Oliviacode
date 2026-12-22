@@ -2,6 +2,7 @@ import { DESKTOP_NATIVE_ENGLISH } from "./desktop-native"
 
 export const dict = {
   "experiment.voiceCalls": "Voice calls",
+  "command.browser.toggle": "Browser",
   "voice.call": "Call",
   "voice.mute": "Mute",
   "voice.unmute": "Unmute",
