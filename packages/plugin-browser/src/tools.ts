@@ -94,6 +94,14 @@ export const register = Effect.fn("BrowserTools.register")(function* (
             const listed = yield* connection.target(tool.sessionID, { type: "tabs.list" })
             const inventory = yield* Schema.decodeUnknownEffect(Browser.State)((yield* listed.request([])).value)
             const step = BrowserSearch.searchTarget(inventory.tabs, address)
+
+            // A reused tab is not the selected one: focus it so the person
+            // watches the search happen instead of it running out of sight.
+            if (step.type === "navigate") {
+              const focused = yield* connection.target(tool.sessionID, { type: "tabs.focus", tabID: step.tabID })
+              yield* focused.request([]).pipe(Effect.ignore)
+            }
+
             const target = yield* connection.target(tool.sessionID, step)
             const tab = yield* Schema.decodeUnknownEffect(Browser.Tab)((yield* target.request([])).value)
 
@@ -104,7 +112,9 @@ export const register = Effect.fn("BrowserTools.register")(function* (
             })
             const answer = yield* evaluated.request([])
             const value = yield* Schema.decodeUnknownEffect(Schema.Struct({ value: Schema.Json }))(answer.value)
-            const results = BrowserSearch.normalizeHits(value.value, limit)
+            const results = BrowserSearch.normalizeHits(value.value, limit, {
+              excludeHost: new URL(address).host,
+            })
 
             const output = yield* Schema.decodeUnknownEffect(SearchOutput)({ engine, results, tab })
             return output

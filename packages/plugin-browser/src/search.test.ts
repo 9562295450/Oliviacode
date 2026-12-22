@@ -83,6 +83,18 @@ describe("normalize hits", () => {
     ])
   })
 
+  test("the engine's own links are dropped when asked", () => {
+    const rows = normalizeHits(
+      [
+        { title: "ad", url: "https://www.bing.com/aclick?x=1", snippet: "" },
+        { title: "real", url: "https://example.com/page", snippet: "" },
+      ],
+      8,
+      { excludeHost: "www.bing.com" },
+    )
+    expect(rows.map((row) => row.url)).toEqual(["https://example.com/page"])
+  })
+
   test("garbage in, empty out", () => {
     expect(normalizeHits(undefined)).toEqual([])
     expect(normalizeHits("nope")).toEqual([])

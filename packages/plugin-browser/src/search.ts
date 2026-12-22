@@ -118,8 +118,17 @@ export function extractScript(engine: SearchEngine, limit = 8): string {
   })()`
 }
 
-/** Keep only usable rows: http(s), a title, no duplicates, in page order. */
-export function normalizeHits(raw: unknown, limit = 8): SearchHit[] {
+/**
+ * Keep only usable rows: http(s), a title, no duplicates, in page order.
+ *
+ * `excludeHost` drops the engine's own links - ad slots and redirects that did
+ * not unwrap - which are never the answer the user wanted.
+ */
+export function normalizeHits(
+  raw: unknown,
+  limit = 8,
+  options: { readonly excludeHost?: string } = {},
+): SearchHit[] {
   if (!Array.isArray(raw)) return []
   const seen = new Set<string>()
   const hits: SearchHit[] = []
@@ -131,6 +140,7 @@ export function normalizeHits(raw: unknown, limit = 8): SearchHit[] {
     const title = typeof value.title === "string" ? value.title.replace(/\s+/g, " ").trim() : ""
     const snippet = typeof value.snippet === "string" ? value.snippet.replace(/\s+/g, " ").trim() : ""
     if (!/^https?:/i.test(url) || !title || seen.has(url)) continue
+    if (options.excludeHost && host(url) === options.excludeHost) continue
     seen.add(url)
     hits.push({ title: title.slice(0, 200), url, snippet: snippet.slice(0, 400) })
     if (hits.length >= limit) break
