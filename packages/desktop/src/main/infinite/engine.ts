@@ -35,6 +35,7 @@ import {
   PROOF_WINDOW_MS,
   exitBucket,
   freeLimitStuck,
+  resetAt,
   proofLimit,
   proofReset,
   proofRotated,
@@ -891,7 +892,8 @@ export class InfiniteEngine extends EventEmitter {
     const reading = proofLimit(this.#proof, now)
     this.#proof = reading.proof
     if (reading.verdict === "stuck") {
-      const notice = free ? freeLimitStuck(reading.strike) : stuckNotice(reading.strike)
+      // The provider's own reset time is the only part of this a person can act on.
+      const notice = free ? freeLimitStuck(reading.strike, resetAt(this.#watch)) : stuckNotice(reading.strike)
       // The free allowance is counted per exit, and WARP's addresses are
       // shared: two fresh addresses refused again usually means the pool is
       // spent, not that the allowance is gone. The next lane is a different

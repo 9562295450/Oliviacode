@@ -3,6 +3,7 @@ import {
   FREE_ALLOWANCE,
   PROOF_WINDOW_MS,
   exitBucket,
+  resetAt,
   STUCK_AFTER,
   allowanceNotice,
   freeLimitStuck,
@@ -133,6 +134,19 @@ describe("free allowance", () => {
   test("matches the session error type name", () => {
     expect(FREE_ALLOWANCE.test("provider.free-limit")).toBeTrue()
     expect(FREE_ALLOWANCE.test('error.type="provider.free_limit"')).toBeTrue()
+  })
+
+  test("the reset time is read from the provider's own words", () => {
+    expect(resetAt("You've used today's free messages. They reset at Dec 13, 2026, 8:08 AM. · Connect a provider")).toBe(
+      "Dec 13, 2026, 8:08 AM",
+    )
+    expect(resetAt("They reset at 8:27 PM")).toBe("8:27 PM")
+    expect(resetAt("Free usage limit reached. Free models work in OpenCode")).toBe("")
+  })
+
+  test("the stuck notice carries the reset time when one was named", () => {
+    expect(freeLimitStuck(2, "8:27 PM")).toContain("resets at 8:27 PM")
+    expect(freeLimitStuck(2)).not.toContain("resets at")
   })
 
   test("does not match an ordinary refusal that is about the address", () => {

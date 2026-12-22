@@ -144,6 +144,20 @@ export function allowanceNotice() {
  * window — the same evidence standard as every other stuck notice, spent on the one limit
  * that used to clear on the first rotation.
  */
-export function freeLimitStuck(strikes: number) {
-  return `The free allowance is counted per exit address, and ${strikes} fresh exits were refused too. Connect a provider or wait for the provider's reset.`
+export function freeLimitStuck(strikes: number, reset = "") {
+  const when = reset ? ` The provider says it resets at ${reset}.` : ""
+  return `The free allowance is counted per exit address, and ${strikes} fresh exits were refused too.${when} Connect a provider or wait for the provider's reset.`
 }
+
+/**
+ * The provider's own reset time from a refusal line, or empty when it named none.
+ *
+ * `They reset at Dec 13, 2026, 8:08 AM. · Connect a provider` is the shape the
+ * gateway uses; the period ends the time, so a following sentence is not eaten.
+ */
+export function resetAt(line: string): string {
+  const match = /reset(?:s)?\s+(?:at|in)\s+([^.\n·]{1,40})/i.exec(line)
+  return match?.[1]?.trim() ?? ""
+}
+
+

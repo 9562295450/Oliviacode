@@ -54,3 +54,6 @@ legal-drafts-private/
 
 # Ad accounts created by scripts/ads: live credentials, never committed.
 scripts/ads/state/
+
+# QA engine builds are artifacts, not source.
+packages/cli/dist-qa/
