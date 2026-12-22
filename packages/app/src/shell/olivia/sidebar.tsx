@@ -64,11 +64,37 @@ export function OliviaSidebar() {
   const route = useCurrentRoute()
 
   const [open, setOpen] = createSignal(true)
+  const [closed, setClosed] = createSignal<Readonly<Record<string, boolean>>>({})
   const narrow = createMediaQuery("(max-width: 860px)")
 
   // Below 860px the inspector retires first; the queue stays, because it is the only
   // list of open work the window has.
   const rows = createMemo(() => tabs.store.slice().reverse())
+
+  // A workspace is the unit a person thinks in: one project's sessions together, the
+  // most recently touched workspace first, each group collapsible. A flat list of
+  // ninety rows is a log; this is a fleet.
+  const groups = createMemo(() => {
+    const map = new Map<string, Tab[]>()
+
+    for (const tab of rows()) {
+      const directory = tabs.info[tabKey(tab)]?.directory ?? ""
+      const key = directory || "other"
+      const list = map.get(key) ?? []
+      list.push(tab)
+      map.set(key, list)
+    }
+
+    return [...map.entries()].map(([key, entries]) => ({
+      key,
+      label: key.split(/[\\/]/).filter(Boolean).at(-1) ?? "Other",
+      directory: key === "other" ? undefined : key,
+      rows: entries,
+    }))
+  })
+
+  const toggleGroup = (key: string) =>
+    setClosed({ ...closed(), [key]: !closed()[key] })
 
   const active = (tab: Tab) => {
     const current = route()
@@ -91,9 +117,6 @@ export function OliviaSidebar() {
 
     return language.t(info?.prompted ? "home.sessions.unnamed" : "home.sessions.emptySession", { id })
   }
-
-  // Keep the project visible so sessions from different repositories stay easy to scan.
-  const folder = (tab: Tab) => tabs.info[tabKey(tab)]?.directory?.split(/[\\/]/).filter(Boolean).at(-1)
 
   const select = (tab: Tab) => tabs.select(tab)
 
@@ -151,50 +174,62 @@ export function OliviaSidebar() {
 
       <Show when={open()}>
         <div data-slot="olivia-sessions">
-          <For each={rows()}>
-            {(tab, index) => (
-              <div
-                data-slot="olivia-row"
-                data-active={active(tab) ? "" : undefined}
-                data-empty={
-                  sessionRowLabel(tabs.info[tabKey(tab)], "") ? undefined : ""
-                }
-                data-owl-talon={active(tab) ? "" : undefined}
-                style={{ "--olivia-row-index": index() }}
-              >
-                <OliviaQueueRowSync tab={tab} />
+          <For each={groups()}>
+            {(group) => (
+              <section data-slot="olivia-group">
                 <button
                   type="button"
-                  data-slot="olivia-row-open"
-                  aria-label={`Open ${label(tab)}`}
-                  aria-current={active(tab) ? "page" : undefined}
-                  onClick={() => select(tab)}
+                  data-slot="olivia-group-head"
+                  data-open={closed()[group.key] ? undefined : ""}
+                  title={group.directory}
+                  onClick={() => toggleGroup(group.key)}
                 >
-                  <span data-slot="olivia-row-index" aria-hidden="true">
-                    {String(index() + 1).padStart(2, "0")}
-                  </span>
-                  <span data-slot="olivia-row-dot" data-active={active(tab) ? "" : undefined} aria-hidden="true" />
-                  <span data-slot="olivia-row-title" title={label(tab)}>
-                    {label(tab)}
-                  </span>
-                  <Show when={folder(tab)}>
-                    {(name) => (
-                      <span data-slot="olivia-row-dir" title={tabs.info[tabKey(tab)]?.directory}>
-                        {name()}
-                      </span>
+                  <Icon name="chevron-down" />
+                  <span>{group.label}</span>
+                  <span data-slot="olivia-count">{group.rows.length}</span>
+                </button>
+                <Show when={!closed()[group.key]}>
+                  <For each={group.rows}>
+                    {(tab, index) => (
+                      <div
+                        data-slot="olivia-row"
+                        data-active={active(tab) ? "" : undefined}
+                        data-empty={
+                          sessionRowLabel(tabs.info[tabKey(tab)], "") ? undefined : ""
+                        }
+                        data-owl-talon={active(tab) ? "" : undefined}
+                        style={{ "--olivia-row-index": index() }}
+                      >
+                        <OliviaQueueRowSync tab={tab} />
+                        <button
+                          type="button"
+                          data-slot="olivia-row-open"
+                          aria-label={`Open ${label(tab)}`}
+                          aria-current={active(tab) ? "page" : undefined}
+                          onClick={() => select(tab)}
+                        >
+                          <span data-slot="olivia-row-index" aria-hidden="true">
+                            {String(index() + 1).padStart(2, "0")}
+                          </span>
+                          <span data-slot="olivia-row-dot" data-active={active(tab) ? "" : undefined} aria-hidden="true" />
+                          <span data-slot="olivia-row-title" title={label(tab)}>
+                            {label(tab)}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          data-slot="olivia-row-close"
+                          title="Close session"
+                          aria-label={`Close ${label(tab)}`}
+                          onClick={() => close(tab)}
+                        >
+                          <Icon name="xmark-small" />
+                        </button>
+                      </div>
                     )}
-                  </Show>
-                </button>
-                <button
-                  type="button"
-                  data-slot="olivia-row-close"
-                  title="Close session"
-                  aria-label={`Close ${label(tab)}`}
-                  onClick={() => close(tab)}
-                >
-                  <Icon name="xmark-small" />
-                </button>
-              </div>
+                  </For>
+                </Show>
+              </section>
             )}
           </For>
           <Show when={rows().length === 0}>
