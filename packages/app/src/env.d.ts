@@ -9,6 +9,13 @@ interface ImportMetaEnv {
   readonly VITE_SENTRY_DSN?: string
   readonly VITE_SENTRY_ENVIRONMENT?: string
   readonly VITE_SENTRY_RELEASE?: string
+
+  /** GRAFT-signed sponsor manifest URL (https, or http on loopback). Empty disables sponsor cards. */
+  readonly VITE_OLIVIACODE_SPONSOR_MANIFEST_URL?: string
+  /** Ed25519 public key pinning the manifest: base64 SPKI (44 bytes DER) or PEM SPKI. */
+  readonly VITE_OLIVIACODE_SPONSOR_PUBLIC_KEY?: string
+  /** Optional aggregate impression/click POST endpoint; invalid or empty disables reporting. */
+  readonly VITE_OLIVIACODE_SPONSOR_EVENTS_URL?: string
 }
 
 interface ImportMeta {

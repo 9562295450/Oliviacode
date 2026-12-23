@@ -8,6 +8,7 @@ import { tabKey, useTabs, type Tab } from "@/shell/tabs/tabs"
 import { ServerConnection } from "@/runtime/server/registry"
 import { useGlobal, useServerCtx } from "@/runtime/server/runtime"
 import { sessionPreview, sessionRowLabel } from "@/session/title"
+import { SponsorSlot } from "@/shell/sponsors/SponsorSlot"
 import { OwlMark } from "./owl"
 import "./olivia.css"
 import "./owl-tokens.css"
@@ -315,6 +316,7 @@ export function OliviaSidebar() {
           <span>{narrow() ? "" : `${rows().length} open`}</span>
           <span data-mono="">{tabs.closed.length} recent</span>
         </span>
+        <SponsorSlot slot="sidebar" />
       </div>
     </aside>
   )

@@ -6,6 +6,7 @@ import { usePlatform } from "@/runtime/platform/platform"
 import { infiniteLanes, laneLabel, phaseLabel, type InfiniteLane } from "@/egress"
 import { EgressPanel } from "@/shell/egress/panel"
 import { Linkified } from "@/shell/egress/linkified"
+import { SponsorSlot } from "@/shell/sponsors/SponsorSlot"
 
 /**
  * The sidebar's view of the egress engine: the exit address, the lane switch, and the one
@@ -206,6 +207,10 @@ export function OliviaEgress() {
 
         <Show when={state()?.phase === "error" && state()?.lastError}>
           {(error) => <Linkified slot="olivia-egress-error" tone="bad" text={error()} />}
+        </Show>
+
+        <Show when={state()?.exhausted || countdown() > 0 || state()?.phase === "waiting"}>
+          <SponsorSlot slot="egress-wait" />
         </Show>
       </section>
     </Show>

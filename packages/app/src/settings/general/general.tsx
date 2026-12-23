@@ -16,6 +16,7 @@ import {
 import { formatKeybind } from "@/shell/commands/command"
 import { SettingsList } from "@/settings/list"
 import { SettingsRow } from "@/settings/row"
+import { setSponsorsHidden, sponsorsHidden } from "@/shell/sponsors/preferences"
 import { createShellOptions } from "./behavior"
 import { createOptimisticSetting, type ShellSettingsController } from "./controllers"
 import { InterfaceModeSetting } from "./interface-mode"
@@ -270,6 +271,15 @@ export const SettingsGeneral: Component = () => {
               checked={settings.general.showCustomAgents()}
               onChange={(checked) => settings.general.setShowCustomAgents(checked)}
             />
+          </div>
+        </SettingsRow>
+
+        <SettingsRow
+          title={language.t("settings.general.row.sponsors.title")}
+          description={language.t("settings.general.row.sponsors.description")}
+        >
+          <div data-action="settings-show-sponsors">
+            <Switch checked={!sponsorsHidden()} onChange={(checked) => setSponsorsHidden(!checked)} />
           </div>
         </SettingsRow>
 
