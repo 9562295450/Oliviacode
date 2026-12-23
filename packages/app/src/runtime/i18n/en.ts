@@ -1271,6 +1271,10 @@ export const dict = {
   "settings.providers.tag.account": "Account",
   "settings.providers.tag.other": "Other",
   "settings.providers.custom.add": "Add Custom Provider",
+  "settings.providers.malbe.add": "Add Malbe Free",
+  "settings.providers.malbe.added.title": "Malbe Free added",
+  "settings.providers.malbe.added.description": "Select a Malbe model in the model picker. Anonymous free tier may be rate-limited.",
+  "settings.providers.malbe.failed": "Could not add Malbe Free",
   "settings.providers.custom.title": "Add custom provider",
   "settings.providers.custom.name": "Provider Name",
   "settings.providers.custom.name.placeholder": "Antigravity",
@@ -1500,6 +1504,12 @@ export const dict = {
   "session.context.used": "{{used}} / {{limit}} context",
   "session.context.compact": "Compact",
   "session.context.continue": "New session",
+
+  "sponsor.label": "Sponsored",
+  "sponsor.card.label": "Sponsor card",
+  "settings.general.row.sponsors.title": "Sponsor cards",
+  "settings.general.row.sponsors.description":
+    "Show labeled static sponsor cards in the sidebar footer and while egress is waiting. No cookies, tracking, or conversation data.",
 }
 
 export default dict

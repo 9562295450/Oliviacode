@@ -391,6 +391,15 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
     }
 
     const defaultModel = () => {
+      const malbe = providers.all().get("malbe-free")
+      if (malbe) {
+        const first = Object.values(malbe.models)[0]
+        if (first) {
+          const model = { providerID: malbe.id, modelID: first.id }
+          if (validModel(model)) return model
+        }
+      }
+
       for (const provider of providers.connected()) {
         const first = Object.values(provider.models)[0]
 

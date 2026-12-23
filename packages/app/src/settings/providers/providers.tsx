@@ -9,8 +9,10 @@ import { showToast } from "@/shell/notifications/toast"
 import { popularProviders, useProviders } from "@/providers/catalog/providers"
 import { consoleProviderGroup } from "@/providers/catalog/console"
 import { useIntegrations } from "@/providers/catalog/integrations"
+import { refreshProviderAddons } from "@/providers/catalog/addons"
 import { createEffect, createMemo, createSignal, on, untrack, type Component, For, type JSX, Show } from "solid-js"
 import { useLanguage } from "@/runtime/i18n/language"
+import { usePlatform } from "@/runtime/platform/platform"
 import { useServerSDK } from "@/runtime/server/client"
 import { formatServerError } from "@/runtime/server/errors"
 import { CONSOLE_INTEGRATION } from "@/providers/connect/dialog-machine"
@@ -56,6 +58,7 @@ export const SettingsProviders: Component<{
   const dialog = useDialog()
   const language = useLanguage()
   const serverSdk = useServerSDK()
+  const platform = usePlatform()
   const providers = useProviders(() => props.directory)
   const integrations = useIntegrations(() => props.directory)
   const providerConnect = useProviderConnectController()
@@ -191,6 +194,29 @@ export const SettingsProviders: Component<{
         onSaved={() => void accountActions.refresh().catch(() => undefined)}
       />
     ))
+  }
+
+  const addMalbe = async () => {
+    if (!platform.presets) return
+
+    const result = await platform.presets.apply("malbe-free")
+
+    if (!result.ok) {
+      showToast({
+        variant: "error",
+        title: language.t("settings.providers.malbe.failed"),
+        description: result.error ?? language.t("settings.providers.malbe.added.description"),
+      })
+      return
+    }
+
+    refreshProviderAddons()
+    await accountActions.refresh().catch(() => undefined)
+    showToast({
+      variant: "success",
+      title: language.t("settings.providers.malbe.added.title"),
+      description: language.t("settings.providers.malbe.added.description"),
+    })
   }
 
   const liveAvailable = createMemo(() => {
@@ -462,6 +488,11 @@ export const SettingsProviders: Component<{
             <span class="text-11-regular text-v2-text-text-muted">{language.t("settings.providers.description")}</span>
           </div>
           <div class="settings-tab-header-actions">
+            <Show when={platform.presets}>
+              <Button size="normal" variant="outline" onClick={() => void addMalbe()}>
+                {language.t("settings.providers.malbe.add")}
+              </Button>
+            </Show>
             <Button size="normal" variant="outline" icon="plus" onClick={addCustom}>
               {language.t("settings.providers.custom.add")}
             </Button>
