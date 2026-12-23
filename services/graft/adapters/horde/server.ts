@@ -108,8 +108,18 @@ export function createHordeHandler(options: HordeAdapterOptions = {}): (request:
   const maxMaxTokens = boundedInt(options.maxMaxTokens, boundedInt(envMax, 512, 64, 2048), 64, 2048)
   const defaultMaxTokens = boundedInt(options.defaultMaxTokens, 256, 16, maxMaxTokens)
   const maxPromptChars = boundedInt(options.maxPromptChars, 6000, 500, 60_000)
-  const pollIntervalMs = boundedInt(options.pollIntervalMs, Number(process.env.HORDE_POLL_INTERVAL_MS), 250, 30_000)
-  const pollTimeoutMs = boundedInt(options.pollTimeoutMs, Number(process.env.HORDE_POLL_TIMEOUT_MS), 5_000, 300_000)
+  const pollIntervalMs = boundedInt(
+    options.pollIntervalMs,
+    process.env.HORDE_POLL_INTERVAL_MS ? Number(process.env.HORDE_POLL_INTERVAL_MS) : 1000,
+    250,
+    30_000,
+  )
+  const pollTimeoutMs = boundedInt(
+    options.pollTimeoutMs,
+    process.env.HORDE_POLL_TIMEOUT_MS ? Number(process.env.HORDE_POLL_TIMEOUT_MS) : 300_000,
+    5_000,
+    300_000,
+  )
   const fetchImpl = options.fetchImpl ?? fetch
   const now = options.now ?? (() => Date.now())
   const sleep = options.sleep ?? ((ms: number) => Bun.sleep(ms))
