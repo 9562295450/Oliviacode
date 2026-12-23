@@ -228,6 +228,8 @@ Input ≈ 1.5k tok/req blended on chat → ~24M raw input/day; total ~34M tokens
 | Power agentic (coding) | 40 | 28,000 | 90–300k | 260 / 239 → **~240** |
 | Mixed 70/20/10 | weighted 12 | 7,500 | ~35k | 867 / 892 → **~850–900** |
 
+The 12/7,500 row is a conservative blended assumption that includes tool/agent overhead. 70/20/10 of the listed profiles alone averages ~9.5 req/day and ~5,750 out tok/day, which would imply ~1,100 DAU. Use 12/7,500 for planning; use the lower figure only if the mix is truly chat-only.
+
 ### 7.4 Uncensored-lane ceiling (the real constraint)
 
 Raw uncensored-capable organs: GPU leases 0.33M + Horde 0.20M + Petals 0–0.05M ≈ **0.55M out tok/day** → usable (65%) **0.36M out tok/day**.
@@ -284,3 +286,20 @@ Churn is the hidden ceiling: at 10–20%/week steady means 4–8 account replace
 ### 7.8 First 72h probes to replace assumptions
 
 Per organ family, log: requests until first 429 (bucket yield), out tokens/request, TTFT p50/p95, completion rate, refusal rate on the jury canaries, death/ban rate per 24h, and whether quota meters messages or tokens. Update 7.1 and recompute 7.2–7.6. Until those numbers land, treat the steady row as **±50%**.
+
+### 7.9 Scaling stress test — “what if we serve a lot?”
+
+Using the same mixed 12 req/day and 65% utilization assumptions. These are example compositions, not a recipe; the mix can shift between accounts, relays, and GPU hours.
+
+| Target mixed DAU | Raw req/day needed (12/day ÷ 0.65) | Example farm shape | New accounts/day at 20–40% weekly churn |
+|---|---|---|---|
+| ~1,000 | ~18.5k | current steady row: ~40 accounts, ~12 healthy relays, ~90 GPU-h/wk | ~1–3 |
+| ~2,000 | ~37k | ~90 accounts, ~28 healthy relays, ~200 GPU-h/wk | ~3–5 |
+| ~5,000 | ~92k | aggressive row: ~300 accounts, ~40 healthy relays, ~400 GPU-h/wk | ~9–17 |
+| ~10,000 | ~185k | ~600 accounts, ~80 healthy relays, ~800 GPU-h/wk | ~17–34 |
+
+Read this as an operations curve, not just a quota curve. The hard part is the middle column: enrollment, credential retention, relay health, and churn. If you cannot replace 20–40% of accounts every week, the farm plateaus near the steady row regardless of demand.
+
+The uncensored lane does not scale with mainstream DAU automatically. At s=15%, the 400 GPU-h/wk aggressive row supports roughly 1,000 uncensored-constrained DAU. To support ~5,000 uncensored DAU at s=15% would need roughly 1,800 GPU-h/wk; at s=5%, roughly 600 GPU-h/wk. If “uncensored” is a universal promise, the GPU bill and the lease complexity grow much faster than the mainstream number.
+
+Concurrency is not a 1:1 GPU count. 40–70 peak streams at 5k DAU includes queueing, hedging, short bursts, and lower-tier organs; a single 48GB 30B-Q4 box will not serve 70 simultaneous full-length streams at good latency. Use batching, concurrency caps, and draft/ratify; add GPUs or smaller models before promising that peak.
