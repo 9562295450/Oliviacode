@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "@oliviacode/graft",
+  "version": "0.1.0",
+  "private": true,
+  "description": "GRAFT — zero-dependency control plane, quota ledger, failover proxy, sponsor manifest and automated operations for Oliviacode's shared free lane",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "start": "bun run src/cli.ts serve",
+    "cli": "bun run src/cli.ts",
+    "init": "bun run src/cli.ts init",
+    "tick": "bun run src/cli.ts tick",
+    "test": "bun test --timeout 30000",
+    "typecheck": "tsc --noEmit"
+  }
+}

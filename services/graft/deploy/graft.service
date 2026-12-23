@@ -1,0 +1,43 @@
+# systemd unit for GRAFT on a Linux box / free-tier VM.
+# Install:
+#   sudo useradd --system --home /var/lib/graft --shell /usr/sbin/nologin graft
+#   sudo mkdir -p /opt/graft /etc/graft /var/lib/graft
+#   sudo cp -r services/graft/* /opt/graft/
+#   sudo cp graft.env /etc/graft/graft.env && sudo chown root:graft /etc/graft/graft.env && sudo chmod 640 /etc/graft/graft.env
+#   sudo cp services/graft/deploy/graft.service /etc/systemd/system/graft.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now graft
+#   journalctl -u graft -f
+#
+# Adjust ExecStart if bun lives elsewhere (`command -v bun`).
+[Unit]
+Description=GRAFT control plane for Oliviacode
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=graft
+Group=graft
+WorkingDirectory=/opt/graft
+EnvironmentFile=/etc/graft/graft.env
+Environment=GRAFT_DATA_DIR=/var/lib/graft
+ExecStart=/usr/local/bin/bun run /opt/graft/src/cli.ts serve
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+KillSignal=SIGTERM
+
+# Hardening: only the ledger directory is writable.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/graft
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

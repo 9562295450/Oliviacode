@@ -1,0 +1,25 @@
+# Cloudflare Tunnel (free) ingress for GRAFT — no port forwarding, no public IP.
+# Install cloudflared on the GRAFT PC/host, then:
+#   cloudflared tunnel login
+#   cloudflared tunnel create graft
+#   cloudflared tunnel route dns graft graft.example.com
+#   cloudflared tunnel --config ./cloudflared.yml run graft
+#
+# Quick temporary test without a hostname:
+#   cloudflared tunnel --url http://127.0.0.1:8787
+# (quick tunnel URLs change every run; use it only for a smoke test).
+#
+# Only /health and /v1/sponsors/* are exposed publicly. /admin/* and /v1/chat/*,
+# /v1/models stay on loopback. Remove the path restriction only if you intend to
+# serve the authenticated gateway through the tunnel.
+tunnel: graft
+credentials-file: C:\Users\YOURNAME\.cloudflared\<tunnel-id>.json
+
+ingress:
+  - hostname: graft.example.com
+    path: ^/(health|healthz)$
+    service: http://127.0.0.1:8787
+  - hostname: graft.example.com
+    path: ^/v1/sponsors/
+    service: http://127.0.0.1:8787
+  - service: http_status:404

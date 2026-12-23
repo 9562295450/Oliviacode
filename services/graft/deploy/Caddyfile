@@ -1,0 +1,22 @@
+# Caddy reverse proxy for GRAFT. Replace graft.example.com with your hostname.
+# Caddy obtains and renews TLS automatically; only the public sponsor surface and
+# /health are routed. Admin and gateway endpoints stay loopback-only.
+graft.example.com {
+	encode zstd gzip
+
+	@public path /health /v1/sponsors/*
+	handle @public {
+		reverse_proxy 127.0.0.1:8787
+	}
+
+	handle {
+		respond "Not found" 404
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}
