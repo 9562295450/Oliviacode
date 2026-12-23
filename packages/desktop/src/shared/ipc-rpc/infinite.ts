@@ -41,7 +41,7 @@ const Health = Schema.Struct({
 
 export const InfiniteState = Schema.Struct({
   lane: Lane,
-  phase: Schema.Literals(["idle", "probing", "rotating", "ready", "armed", "error"]),
+  phase: Schema.Literals(["idle", "probing", "rotating", "ready", "armed", "error", "waiting"]),
   next: Schema.NullOr(Lane),
   trace: Schema.NullOr(Trace),
   endpoint: Schema.String,
@@ -56,6 +56,10 @@ export const InfiniteState = Schema.Struct({
   health: Schema.Array(Health),
   watch: Schema.String,
   stuck: Schema.String,
+  waitingUntil: Schema.Number,
+  exhausted: Schema.Boolean,
+  poolLearned: Schema.Number,
+  pacingUntil: Schema.Number,
   provider: Schema.NullOr(Provider),
   updateAvailable: Schema.Boolean,
   updateVersion: Schema.String,

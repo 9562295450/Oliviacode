@@ -4,6 +4,7 @@ import {
   PROOF_WINDOW_MS,
   exitBucket,
   resetAt,
+  resetAtMs,
   STUCK_AFTER,
   allowanceNotice,
   freeLimitStuck,
@@ -147,6 +148,29 @@ describe("free allowance", () => {
   test("the stuck notice carries the reset time when one was named", () => {
     expect(freeLimitStuck(2, "8:27 PM")).toContain("resets at 8:27 PM")
     expect(freeLimitStuck(2)).not.toContain("resets at")
+  })
+
+  test("the gateway's clock-only reset stamps parse to real future epochs", () => {
+    // The gateway writes "They reset at 8:46 AM." — Date.parse of that string is NaN,
+    // so a naive parse silently disabled spent-bucket memory for every real user.
+    const now = new Date(2026, 11, 23, 8, 40, 0).getTime()
+    const line = "You've used today's free messages. They reset at 8:46 AM. · Connect a provider"
+    const at = resetAtMs(line, now)
+    expect(Number.isFinite(at)).toBe(true)
+    expect(at - now).toBe(6 * 60_000)
+
+    // Already passed today means the next day's occurrence.
+    const past = new Date(2026, 11, 23, 9, 0, 0).getTime()
+    expect(resetAtMs("They reset at 8:46 AM", past) - past).toBe(23 * 60 * 60_000 + 46 * 60_000)
+
+    // PM and full dates still work.
+    expect(resetAtMs("They reset at 8:49 PM", now) - now).toBe(12 * 60 * 60_000 + 9 * 60_000)
+    expect(resetAtMs("They reset at Dec 13, 2026, 8:08 AM.", now)).toBe(Date.parse("Dec 13, 2026, 8:08 AM"))
+
+    // Relative resets and unparseable text never produce NaN.
+    expect(resetAtMs("They reset in 2 hours", now) - now).toBe(2 * 60 * 60_000)
+    expect(resetAtMs("They reset in 45 minutes", now) - now).toBe(45 * 60_000)
+    expect(resetAtMs("Free models work in OpenCode", now)).toBe(0)
   })
 
   test("does not match an ordinary refusal that is about the address", () => {

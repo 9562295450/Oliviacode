@@ -12,7 +12,7 @@ export const infiniteLanes = ["direct", "warp", "tor", "proxy"] as const
 export type InfiniteLane = (typeof infiniteLanes)[number]
 
 /** What the engine is doing right now. */
-export type InfinitePhase = "idle" | "probing" | "rotating" | "ready" | "armed" | "error"
+export type InfinitePhase = "idle" | "probing" | "rotating" | "ready" | "armed" | "error" | "waiting"
 
 /** One fetch of the egress trace: who the far end thinks we are. */
 export type EgressTrace = {
@@ -87,6 +87,24 @@ export type InfiniteState = {
    * addresses were refused too. Empty while another rotation may still help.
    */
   readonly stuck: string
+  /**
+   * Set when every lane's current exit bucket is spent and the engine is waiting for the
+   * earliest reset. Milliseconds since epoch, or 0 when not waiting.
+   */
+  readonly waitingUntil: number
+  /**
+   * True when all lanes are exhausted and no rotation will help until a reset. The panel
+   * shows "Exhausted" with the countdown instead of "Fault".
+   */
+  readonly exhausted: boolean
+  /**
+   * Total learned exits across all lanes, from the engine's own rotation history.
+   */
+  readonly poolLearned: number
+  /**
+   * Milliseconds until the shared-lane pacing gap opens on the current lane, or 0.
+   */
+  readonly pacingUntil: number
   /** The last provider check, or null when none has run since the engine started. */
   readonly provider: ProviderVerdict | null
   /** Whether a newer CLI release is available, per the update endpoint. */
@@ -202,7 +220,7 @@ export function laneLabel(lane: InfiniteLane) {
 }
 
 /** The shortest honest description of a phase, for the status pill. */
-export function phaseLabel(state: Pick<InfiniteState, "phase" | "lane" | "armed">) {
+export function phaseLabel(state: Pick<InfiniteState, "phase" | "lane" | "armed" | "exhausted">) {
   switch (state.phase) {
     case "idle":
       return "Idle"
@@ -216,5 +234,7 @@ export function phaseLabel(state: Pick<InfiniteState, "phase" | "lane" | "armed"
       return state.armed ? "Armed" : "Active"
     case "error":
       return "Fault"
+    case "waiting":
+      return state.exhausted ? "Exhausted" : "Waiting"
   }
 }

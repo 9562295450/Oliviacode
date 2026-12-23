@@ -36,6 +36,7 @@ import {
   exitBucket,
   freeLimitStuck,
   resetAt,
+  resetAtMs,
   proofLimit,
   proofReset,
   proofRotated,
@@ -43,6 +44,17 @@ import {
   stuckNotice,
   type RecoveryProof,
 } from "./recovery"
+import {
+  addToPool,
+  emptyPool,
+  markSpent,
+  pacingGapRemaining,
+  poolSize,
+  prunePool,
+  SHARED_LANES,
+  type Pool,
+  type PoolEntry,
+} from "./pool"
 import { SidecarEndpoint } from "./sidecar-endpoint"
 import { probe, type Trace } from "./trace"
 import { Tor } from "./tor"
@@ -73,8 +85,12 @@ const WATCHDOG_MS = 45_000
 const WATCHDOG_STRIKES = 2
 /** A provider key is re-read at most this often; the config changes on a person's click. */
 const PROVIDER_CACHE_MS = 30_000
-/** This build's version, compared against OpenCode's CLI releases. */
-const __OLIVIACODE_VERSION__ = "0.1.0"
+/** How long an exhausted engine waits when the refusal named no usable reset time. */
+const RETRY_WITHOUT_RESET_MS = 10 * 60_000
+/** This build's version, compared against OpenCode's CLI releases. Release-stamped so the
+ * free lane accepts it; dev versions ("0.1.0", spoofed "2027...") are rejected with
+ * "Update OpenCode to use free models." */
+const __OLIVIACODE_VERSION__ = "2.3.1"
 
 /** Limit wording that describes the network rather than the account. */
 const LIMIT_PATTERNS: readonly RegExp[] = [
@@ -174,6 +190,18 @@ export class InfiniteEngine extends EventEmitter {
   #freeLimitAt = 0
   /** Lanes already refused in this incident, so a spent pool is not bought twice. */
   #skipped: InfiniteLane[] = []
+  /** Bucket → when its free allowance resets, so a spent /64 is not bought again. */
+  #spentUntil = new Map<string, number>()
+  /** The learned pool: per lane, bucket → entry. Built from the engine's own history. */
+  #pool: Pool = emptyPool()
+  /** When the last acquisition on each shared lane happened, for per-lane pacing. */
+  #lastAcquired = new Map<InfiniteLane, number>()
+  /** When the earliest spent bucket becomes available again; 0 when not waiting. */
+  #waitingUntil = 0
+  /** All lanes are exhausted and no rotation will help until a reset. */
+  #exhausted = false
+  /** Wakes the engine at the earliest reset, even if the sidecar emits no lines. */
+  #waitingTimer: NodeJS.Timeout | null = null
   #disposed = false
   /** CLI update check: last-checked version and whether a newer CLI release exists. */
   #updateChecked = 0
@@ -253,6 +281,32 @@ export class InfiniteEngine extends EventEmitter {
       // here pointed the sidecar at a closed port before `activate` could re-prepare, which
       // is the refused connect users saw on every launch. The lane is restored, then
       // `boot` re-proves it and applies the endpoint it actually gets.
+      // Spent buckets survive a restart: a /64 that refused at 8:46 AM is still spent
+      // at 8:47 AM after an app relaunch, or the app buys the same dead exit again.
+      const now = Date.now()
+      this.#spentUntil = new Map(
+        Array.isArray(raw.spentUntil)
+          ? raw.spentUntil
+              .filter((item): item is [string, number] =>
+                Array.isArray(item)
+                && typeof item[0] === "string"
+                && typeof item[1] === "number"
+                && Number.isFinite(item[1])
+                && item[1] > now,
+              )
+              .map(([bucket, until]) => [exitBucket(bucket), until])
+          : [],
+      )
+      this.#pool = Array.isArray(raw.pool) ? this.#poolFromSaved(raw.pool, now) : emptyPool()
+      this.#lastAcquired = new Map(
+        Array.isArray(raw.lastAcquired)
+          ? raw.lastAcquired.filter((item): item is [InfiniteLane, number] =>
+              Array.isArray(item) && infiniteLanes.includes(item[0] as InfiniteLane) && typeof item[1] === "number",
+            )
+          : [],
+      )
+      this.#recomputeWaitingUntil(now)
+
       this.#endpoint = ""
       this.#trace = null
     } catch {
@@ -278,6 +332,9 @@ export class InfiniteEngine extends EventEmitter {
         failures: this.#failures,
         exits: this.#exits,
         history: this.#history,
+        spentUntil: [...this.#spentUntil],
+        pool: [...this.#pool].map(([lane, entries]) => [lane, [...entries.values()]]),
+        lastAcquired: [...this.#lastAcquired],
       },
       null,
       2,
@@ -310,6 +367,15 @@ export class InfiniteEngine extends EventEmitter {
       health: this.#health,
       watch: this.#watch,
       stuck: this.#stuck,
+      waitingUntil: this.#waitingUntil,
+      exhausted: this.#exhausted,
+      poolLearned: poolSize(this.#pool, "warp", Date.now())
+        + poolSize(this.#pool, "tor", Date.now())
+        + poolSize(this.#pool, "proxy", Date.now())
+        + poolSize(this.#pool, "direct", Date.now()),
+      pacingUntil: SHARED_LANES.has(this.#lane)
+        ? pacingGapRemaining(this.#pool, this.#lane, Date.now(), this.#lastAcquired.get(this.#lane) ?? 0)
+        : 0,
       provider: this.#provider,
       updateAvailable: this.#updateAvailable,
       updateVersion: this.#updateVersion,
@@ -329,6 +395,8 @@ export class InfiniteEngine extends EventEmitter {
     // the engine concluded before that answer is stale.
     this.#stuck = ""
     this.#providerConfig = null
+    this.#clearWaiting()
+    this.#spentUntil.clear()
     this.#save()
     this.#emit()
     return this.#settings
@@ -344,6 +412,10 @@ export class InfiniteEngine extends EventEmitter {
       this.#proof = proofReset(this.#proof)
       this.#stuck = ""
       this.#skipped = []
+      this.#clearWaiting()
+      this.#spentUntil.clear()
+      this.#pool = emptyPool()
+      this.#lastAcquired.clear()
     }
     if (this.#phase !== "rotating") this.#phase = armed ? "armed" : this.#trace ? "ready" : "idle"
     this.#save()
@@ -373,6 +445,10 @@ export class InfiniteEngine extends EventEmitter {
     this.#watchdogStrikes = 0
     this.#stuck = ""
     this.#skipped = []
+    this.#clearWaiting()
+    this.#spentUntil.clear()
+    this.#pool = emptyPool()
+    this.#lastAcquired.clear()
     this.#emit()
 
     const prepared = await this.#prepare(lane)
@@ -458,6 +534,9 @@ export class InfiniteEngine extends EventEmitter {
     this.#proof = proofReset(this.#proof)
     this.#stuck = ""
     this.#skipped = []
+    // A manual rotation is a person asking to try now: drop the exhausted wait so the
+    // attempt runs instead of sitting under the old countdown.
+    this.#clearWaiting()
     return this.#rotateShared(lane)
   }
 
@@ -527,6 +606,16 @@ export class InfiniteEngine extends EventEmitter {
 
     for (const [index, current] of order.entries()) {
       lastLane = current
+      // Pacing: a shared lane's addresses belong to everyone. Buying one back-to-back
+      // tends to land on an address someone else already spent. Wait out the gap before
+      // acquiring, so the provider has time to recycle.
+      if (SHARED_LANES.has(current)) {
+        const remaining = pacingGapRemaining(this.#pool, current, Date.now(), this.#lastAcquired.get(current) ?? 0)
+        if (remaining > 0) {
+          await sleep(remaining)
+        }
+      }
+
       // The budget is per lane and per attempt start. Every tool call inside an attempt has
       // its own deadline (`warp-cli` gives `registration new` two minutes), so the engine
       // must not kill one mid-flight — it only refuses to start another once the budget is
@@ -567,6 +656,9 @@ export class InfiniteEngine extends EventEmitter {
         this.#since = Date.now()
         this.#phase = this.#armed ? "armed" : "ready"
         this.#rememberExit(step.trace.ip)
+        this.#lastAcquired.set(current, Date.now())
+        // Learned pool: an exit that passed its probe enters the pool for its lane.
+        this.#pool = addToPool(this.#pool, current, step.trace.ip, Date.now())
         this.#recordHealth(current, true, Date.now() - started)
         this.#pushHistory({
           at: Date.now(),
@@ -685,10 +777,19 @@ export class InfiniteEngine extends EventEmitter {
 
     // The allowance is counted per /64, so an address that differs only below
     // the prefix is the same spent bucket and not worth a probe.
-    if (this.#exits.includes(exitBucket(outcome.trace.ip))) {
+    const bucket = exitBucket(outcome.trace.ip)
+    if (this.#exits.includes(bucket)) {
       return {
         ok: false,
         error: `attempt ${attempt} reused a recent exit ${outcome.trace.ip}`,
+      }
+    }
+    // A bucket whose free allowance is known spent until a reset: don't probe it,
+    // don't count it as a rotation, just move to the next attempt.
+    if (this.#isBucketSpent(bucket, Date.now())) {
+      return {
+        ok: false,
+        error: `attempt ${attempt} skipped spent bucket ${outcome.trace.ip}`,
       }
     }
 
@@ -862,6 +963,16 @@ export class InfiniteEngine extends EventEmitter {
    * exhausted request does not start four rotations.
    */
   observe(line: string) {
+    const now = Date.now()
+    // The waiting period is over: a spent bucket's allowance is back, so clear the
+    // exhausted state and let the next rotation buy a fresh exit.
+    if (this.#exhausted && this.#waitingUntil > 0 && now >= this.#waitingUntil) {
+      this.#clearWaiting()
+      this.#phase = this.#armed ? "armed" : this.#trace ? "ready" : "idle"
+      this.#stuck = ""
+      this.#save()
+      this.#emit()
+    }
     if (!this.#settings.watchLimits) return
     if (NOISE_PATTERNS.some((pattern) => pattern.test(line))) return
 
@@ -873,9 +984,24 @@ export class InfiniteEngine extends EventEmitter {
     const network = LIMIT_PATTERNS.some((pattern) => pattern.test(line))
     if (!free && !quota && !network) return
 
-    const now = Date.now()
     if (free) this.#freeLimitAt = now
     this.#noteWatch(line)
+
+    // Cache the provider's own reset time per bucket so a spent /64 is not bought again.
+    if (free && this.#trace?.ip) {
+      const until = resetAtMs(this.#watch, now)
+      if (until) {
+        const bucket = exitBucket(this.#trace.ip)
+        if (bucket) {
+          this.#spentUntil.set(bucket, until)
+          this.#pruneSpentUntil(now)
+          this.#recomputeWaitingUntil(now)
+        }
+      }
+      // Mark the current exit's bucket spent in the learned pool so the next rotation
+      // does not buy it again until its allowance has had time to reset.
+      this.#pool = markSpent(this.#pool, this.#lane, this.#trace.ip, now)
+    }
 
     // Already proven: another limit line on the same evidence buys nothing. Only a person gets
     // out of this state — a manual rotation, a lane switch or re-arming clears the notice.
@@ -909,10 +1035,15 @@ export class InfiniteEngine extends EventEmitter {
         void this.#rotateShared(next).catch(() => undefined)
         return
       }
-      if (this.#stuck !== notice) {
-        this.#stuck = notice
-        this.#emit()
-      }
+      // No lane left to try: every pool is spent. Wait for the earliest reset instead
+      // of looping on buckets that are used up by definition. `#exhausted` is set first:
+      // `#recomputeWaitingUntil` only arms the wake timer while it is true.
+      this.#exhausted = true
+      this.#stuck = notice
+      this.#phase = "waiting"
+      this.#recomputeWaitingUntil(now)
+      this.#save()
+      this.#emit()
       return
     }
 
@@ -973,9 +1104,10 @@ export class InfiniteEngine extends EventEmitter {
   }
 
   /**
-   * Check whether the bundled CLI engine has a newer release on OpenCode's GitHub.
+   * Check whether the bundled CLI engine has a newer release on the fork's GitHub.
    * Only the CLI engine is checked — the Olivia UI is never updated by this path.
-   * Results are cached for 10 minutes; a missed check leaves the button hidden.
+   * Disabled unless OLIVIACODE_UPDATE_REPO is set, so the fork is never overwritten
+   * by upstream OpenCode releases. Results are cached for 10 minutes.
    */
   async checkUpdate(): Promise<{ available: boolean; version: string }> {
     const now = Date.now()
@@ -984,11 +1116,19 @@ export class InfiniteEngine extends EventEmitter {
     }
     this.#updateChecked = now
 
+    const repo = process.env.OLIVIACODE_UPDATE_REPO?.trim()
+    if (!repo || !/^[\w.-]+\/[\w.-]+$/.test(repo)) {
+      // No update feed: the fork pins its own engine and stays on it.
+      this.#updateAvailable = false
+      this.#updateVersion = ""
+      return { available: false, version: "" }
+    }
+
     try {
       const controller = new AbortController()
       const timer = setTimeout(() => controller.abort(), 10_000)
       const response = await fetch(
-        "https://api.github.com/repos/anomalyco/opencode/releases/latest",
+        `https://api.github.com/repos/${repo}/releases/latest`,
         { signal: controller.signal, cache: "no-store", headers: { Accept: "application/vnd.github+json" } },
       )
       clearTimeout(timer)
@@ -1006,19 +1146,26 @@ export class InfiniteEngine extends EventEmitter {
   }
 
   /**
-   * Download and replace the bundled CLI engine with the latest release from OpenCode's
-   * GitHub. Only the CLI binary is replaced — the Olivia UI is never touched.
+   * Download and replace the bundled CLI engine with the latest release from the fork's GitHub.
+   * Only the CLI binary is replaced — the Olivia UI is never touched.
+   * Disabled unless OLIVIACODE_UPDATE_REPO is set, so the fork is never overwritten
+   * by upstream OpenCode releases.
    */
   async applyUpdate(): Promise<{ ok: boolean; error?: string }> {
     if (!this.#updateAvailable || !this.#updateVersion) {
       return { ok: false, error: "no update available" }
     }
 
+    const repo = process.env.OLIVIACODE_UPDATE_REPO?.trim()
+    if (!repo || !/^[\w.-]+\/[\w.-]+$/.test(repo)) {
+      return { ok: false, error: "update feed is not set; the fork pins its engine" }
+    }
+
     try {
       const controller = new AbortController()
       const timer = setTimeout(() => controller.abort(), 60_000)
       const response = await fetch(
-        "https://api.github.com/repos/anomalyco/opencode/releases/latest",
+        `https://api.github.com/repos/${repo}/releases/latest`,
         { signal: controller.signal, cache: "no-store", headers: { Accept: "application/vnd.github+json" } },
       )
       clearTimeout(timer)
@@ -1119,6 +1266,103 @@ export class InfiniteEngine extends EventEmitter {
     this.#exits = [bucket, ...this.#exits.filter((value) => value !== bucket)].slice(0, RECENT_EXITS)
   }
 
+  /** Rebuild the learned pool from a saved state file, dropping stale or spent entries. */
+  #poolFromSaved(raw: unknown, now: number): Pool {
+    const pool = emptyPool()
+    if (!Array.isArray(raw)) return pool
+    for (const item of raw) {
+      if (!Array.isArray(item) || !infiniteLanes.includes(item[0] as InfiniteLane) || !Array.isArray(item[1])) continue
+      const lane = item[0] as InfiniteLane
+      const lanePool = pool.get(lane)
+      if (!lanePool) continue
+      for (const entry of item[1]) {
+        if (!entry || typeof entry !== "object") continue
+        const candidate = entry as Partial<PoolEntry>
+        if (
+          typeof candidate.bucket !== "string"
+          || typeof candidate.lastGoodAt !== "number"
+          || typeof candidate.uses !== "number"
+        ) continue
+        const bucket = exitBucket(candidate.bucket)
+        if (!bucket) continue
+        const lastSpentAt = typeof candidate.lastSpentAt === "number" ? candidate.lastSpentAt : null
+        lanePool.set(bucket, {
+          bucket,
+          lastGoodAt: candidate.lastGoodAt,
+          lastSpentAt,
+          uses: candidate.uses,
+        })
+      }
+    }
+    return prunePool(pool, now)
+  }
+
+  /** Clear the waiting state and its wake timer, called on reset or manual retry. */
+  #clearWaiting() {
+    if (this.#waitingTimer) {
+      clearTimeout(this.#waitingTimer)
+      this.#waitingTimer = null
+    }
+    this.#waitingUntil = 0
+    this.#exhausted = false
+  }
+
+  /** Drop spent_until entries whose reset time has passed, and prune stale pool entries. */
+  #pruneSpentUntil(now: number) {
+    for (const [bucket, until] of this.#spentUntil) {
+      if (until <= now) this.#spentUntil.delete(bucket)
+    }
+    this.#pool = prunePool(this.#pool, now)
+  }
+
+  /**
+   * The earliest reset across the known spent buckets, and the single wake timer for the
+   * exhausted state.
+   *
+   * `#waitingUntil` only means something while exhausted; outside that state it is cleared.
+   * When exhausted and no spent bucket carries a future reset (the refusal named no parseable
+   * time), the wake falls back to a bounded retry window so Exhausted never becomes permanent.
+   * The timer clears the waiting state once at the end instead of recomputing, because a
+   * recompute with no reset time would re-arm the fallback forever.
+   */
+  #recomputeWaitingUntil(now: number) {
+    if (this.#waitingTimer) {
+      clearTimeout(this.#waitingTimer)
+      this.#waitingTimer = null
+    }
+    if (!this.#exhausted) {
+      this.#waitingUntil = 0
+      return
+    }
+    let earliest = 0
+    for (const until of this.#spentUntil.values()) {
+      if (until > now && (!earliest || until < earliest)) earliest = until
+    }
+    const target = earliest > now ? earliest : now + RETRY_WITHOUT_RESET_MS
+    this.#waitingUntil = target
+    const delay = Math.min(target - now, 2_147_483_647)
+    this.#waitingTimer = setTimeout(() => {
+      this.#waitingTimer = null
+      if (this.#disposed || !this.#exhausted) return
+      const at = Date.now()
+      this.#pruneSpentUntil(at)
+      // The wait is over: clear the exhausted state once and let the restored allowance
+      // serve the next request, or the next refusal start a fresh recovery.
+      this.#clearWaiting()
+      this.#phase = this.#armed ? "armed" : this.#trace ? "ready" : "idle"
+      this.#stuck = ""
+      this.#save()
+      this.#emit()
+    }, delay)
+    this.#waitingTimer.unref?.()
+  }
+
+  /** True when a bucket's free allowance is known to be spent until a future time. */
+  #isBucketSpent(bucket: string, now: number) {
+    const until = this.#spentUntil.get(bucket)
+    return until !== undefined && until > now
+  }
+
   #pushHistory(record: RotationRecord) {
     this.#history = [record, ...this.#history].slice(0, HISTORY_LIMIT)
   }
@@ -1169,6 +1413,10 @@ export class InfiniteEngine extends EventEmitter {
 
   async dispose() {
     this.#disposed = true
+    if (this.#waitingTimer) {
+      clearTimeout(this.#waitingTimer)
+      this.#waitingTimer = null
+    }
     if (this.#watchdog) {
       clearInterval(this.#watchdog)
       this.#watchdog = null

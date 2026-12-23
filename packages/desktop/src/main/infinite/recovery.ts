@@ -160,4 +160,56 @@ export function resetAt(line: string): string {
   return match?.[1]?.trim() ?? ""
 }
 
+/**
+ * The provider's own reset time from a refusal line, as epoch ms, or 0 when it named none
+ * or the time can't be parsed.
+ *
+ * The gateway writes both "They reset at Dec 13, 2026, 8:08 AM." and "They reset at 8:46 AM."
+ * A time-only stamp is parsed explicitly: `Date.parse("8:46 AM")` is NaN in V8, and passing
+ * that NaN into the spent-bucket map silently disabled the whole spent-bucket memory.
+ * "8:46 AM" means the next occurrence of that clock time (today, or tomorrow if past).
+ * Relative "in 2 hours" / "in 45 minutes" is also understood.
+ */
+export function resetAtMs(line: string, now = Date.now()): number {
+  const text = resetAt(line)
+  if (!text) return 0
+
+  // Full date: "Dec 13, 2026, 8:08 AM"
+  const stamped = Date.parse(text)
+  if (!Number.isNaN(stamped)) return stamped
+
+  // Clock time only: "8:46 AM" / "8:49 PM" — next occurrence, never NaN.
+  const clock = /^(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec(text)
+  if (clock) {
+    const hour12 = Number(clock[1])
+    const minute = Number(clock[2])
+    const pm = clock[3]!.toUpperCase() === "PM"
+    if (hour12 < 1 || hour12 > 12 || minute > 59) return 0
+
+    const date = new Date(now)
+    date.setHours((hour12 % 12) + (pm ? 12 : 0), minute, 0, 0)
+    let ms = date.getTime()
+    if (ms <= now) ms += 24 * 60 * 60 * 1000
+    return ms
+  }
+
+  // Relative: "in 2 hours", "in 45 minutes", "in 2h 15m", "in 1d"
+  const relative = /^(\d+(?:\.\d+)?)\s*(d|days?|h|hours?|m|mins?|minutes?|s|secs?|seconds?)/i.exec(text)
+  if (relative) {
+    const amount = Number(relative[1])
+    const unit = relative[2]!.toLowerCase()
+    const scale = unit.startsWith("d")
+      ? 86_400_000
+      : unit.startsWith("h")
+        ? 3_600_000
+        : unit.startsWith("m")
+          ? 60_000
+          : 1_000
+    const ms = amount * scale
+    return Number.isFinite(ms) && ms > 0 ? now + ms : 0
+  }
+
+  return 0
+}
+
 

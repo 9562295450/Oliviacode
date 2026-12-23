@@ -169,6 +169,16 @@ export function OliviaSidebar() {
 
   const select = (tab: Tab) => tabs.select(tab)
 
+  // One click starts a session where the group lives: the draft opens on the
+  // new-session screen with that workspace as its location, and the existing
+  // promotion path turns it into a session when the first prompt is sent.
+  const spawn = (directory: string | undefined) => {
+    if (!directory) return
+    const server = tabs.store.find((tab) => tab.type === "draft" || tab.type === "session")?.server
+    if (!server) return
+    void tabs.newDraft({ server, directory }, "")
+  }
+
   const close = (tab: Tab) => {
     const index = tabs.store.findIndex((item) => tabKey(item) === tabKey(tab))
 
@@ -226,17 +236,29 @@ export function OliviaSidebar() {
           <For each={groups()}>
             {(group) => (
               <section data-slot="olivia-group">
-                <button
-                  type="button"
-                  data-slot="olivia-group-head"
-                  data-open={closed()[group.key] ? undefined : ""}
-                  title={group.directory}
-                  onClick={() => toggleGroup(group.key)}
-                >
-                  <Icon name="chevron-down" />
-                  <span>{group.label}</span>
-                  <span data-slot="olivia-count">{group.rows.length}</span>
-                </button>
+                <div data-slot="olivia-group-bar">
+                  <button
+                    type="button"
+                    data-slot="olivia-group-head"
+                    data-open={closed()[group.key] ? undefined : ""}
+                    title={group.directory}
+                    onClick={() => toggleGroup(group.key)}
+                  >
+                    <Icon name="chevron-down" />
+                    <span>{group.label}</span>
+                    <span data-slot="olivia-count">{group.rows.length}</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-slot="olivia-group-new"
+                    title={group.directory ? `New session in ${group.label}` : "New session"}
+                    aria-label={group.directory ? `New session in ${group.label}` : "New session"}
+                    disabled={!group.directory}
+                    onClick={() => spawn(group.directory)}
+                  >
+                    <Icon name="plus" />
+                  </button>
+                </div>
                 <Show when={!closed()[group.key]}>
                   <For each={group.rows}>
                     {(tab, index) => (

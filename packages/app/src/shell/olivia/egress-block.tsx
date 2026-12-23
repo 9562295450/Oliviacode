@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, onCleanup } from "solid-js"
+import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { Icon } from "@opencode/ui/icon"
 import { Loader } from "@opencode/ui/loader"
 import { useDialog } from "@opencode/ui/context/dialog"
@@ -20,6 +20,7 @@ export function OliviaEgress() {
   const [busy, setBusy] = createSignal(false)
   const [started, setStarted] = createSignal(0)
   const [tick, setTick] = createSignal(0)
+  const [tickDown, setTickDown] = createSignal(0)
   const [result, setResult] = createSignal("")
 
   let resultTimer: ReturnType<typeof setTimeout> | undefined
@@ -31,6 +32,17 @@ export function OliviaEgress() {
   const lane = () => state()?.lane
   const working = () => state()?.phase === "probing" || state()?.phase === "rotating"
   const elapsed = () => (started() ? Math.max(0, Math.floor((tick() - started()) / 1000)) : 0)
+
+  // Waiting/exhausted countdown: the earliest reset across spent buckets, or when the
+  // shared-lane pacing gap opens. One second ticks keep the number honest.
+  const countdown = createMemo(() => {
+    tickDown()
+    const s = state()
+    if (!s) return 0
+    if (s.exhausted && s.waitingUntil > 0) return Math.max(0, Math.ceil((s.waitingUntil - Date.now()) / 1000))
+    if (s.pacingUntil > 0) return Math.max(0, Math.ceil(s.pacingUntil / 1000))
+    return 0
+  })
 
   // A WARP registration is a minute of the daemon's time. A spinner that never counts is
   // indistinguishable from a button that did nothing, so the note carries the seconds.
@@ -45,6 +57,13 @@ export function OliviaEgress() {
     }
     const timer = setInterval(() => setTick(Date.now()), 1000)
     onCleanup(() => clearInterval(timer))
+  })
+
+  createEffect(() => {
+    if (countdown() > 0) {
+      const timer = setInterval(() => setTickDown(Date.now()), 1000)
+      onCleanup(() => clearInterval(timer))
+    }
   })
 
   // The current lane shows the engine's phase; the others show the last health reading.
@@ -91,6 +110,7 @@ export function OliviaEgress() {
           <span>Egress</span>
           <span data-slot="olivia-block-note" data-truncate="">
             {state() ? phaseLabel(state()!) : "loading"}
+            {countdown() > 0 ? ` · ${countdown()}s` : ""}
             {working() && elapsed() > 0 ? ` ${elapsed()}s` : ""}
           </span>
           <button
@@ -170,6 +190,13 @@ export function OliviaEgress() {
         <Show when={state()?.watch}>
           <p data-slot="olivia-egress-watch" title={state()!.watch}>
             {state()!.watch}
+          </p>
+        </Show>
+
+        <Show when={state() && state()!.poolLearned > 0}>
+          <p data-slot="olivia-egress-watch" title="Learned exits in the pool">
+            <span data-slot="olivia-phase-dot" data-phase={state()!.phase} aria-hidden="true" />
+            {state()!.poolLearned} exit{state()!.poolLearned === 1 ? "" : "s"} learned
           </p>
         </Show>
 

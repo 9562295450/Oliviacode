@@ -137,6 +137,8 @@ export function EgressPanel() {
             <h3>Now</h3>
             <span data-slot="egress-phase-pill" data-phase={state()?.phase ?? "idle"}>
               {state() ? phaseLabel(state()!) : "loading"}
+              {state() && state()!.exhausted && state()!.waitingUntil > 0 ? ` · exhausted, ${Math.ceil((state()!.waitingUntil - Date.now()) / 1000)}s` : ""}
+              {state() && state()!.pacingUntil > 0 ? ` · pacing, ${Math.ceil(state()!.pacingUntil / 1000)}s` : ""}
             </span>
           </header>
 
@@ -176,6 +178,10 @@ export function EgressPanel() {
               <dt>Failures</dt>
               <dd data-tone={(state()?.failures ?? 0) > 0 ? "bad" : undefined}>{state()?.failures ?? 0}</dd>
             </div>
+            <div>
+              <dt>Learned exits</dt>
+              <dd data-slot="egress-mono">{state()?.poolLearned ?? 0}</dd>
+            </div>
             <div data-slot="egress-wide">
               <dt>Provider</dt>
               <dd data-tone={providerTone(state()?.provider)}>{providerText(state()?.provider)}</dd>
@@ -198,6 +204,13 @@ export function EgressPanel() {
                 <span>{notice()}</span>
               </p>
             )}
+          </Show>
+
+          <Show when={state() && state()!.pacingUntil > 0}>
+            <p data-slot="egress-stuck" role="status">
+              <Icon name="status" />
+              <span>Shared lane pacing — next acquisition in {Math.ceil(state()!.pacingUntil / 1000)}s</span>
+            </p>
           </Show>
 
           <Show when={state()?.phase === "error" && state()?.lastError}>
