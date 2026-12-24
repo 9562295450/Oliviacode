@@ -1,3 +1,7 @@
+## Oliviacode 2.3.6
+
+**Custom providers and the gateway are fixed at the engine boundary.** The app wrote custom providers with `package` + `settings.baseURL`, but engine 2.6.7 reads `npm` + `options.baseURL`, so those entries failed before the first request. New entries now write the engine shape, and the startup migration converts existing `package`/`settings` entries in place. Restart the app after updating. OpenAI-compatible presets, including Malbe Free, should route again.
+
 ## Oliviacode 2.3.5
 
 **Malbe Free Gateway, sponsor slots, and the 2.3.5 release path are packaged.** Add Malbe Free in
