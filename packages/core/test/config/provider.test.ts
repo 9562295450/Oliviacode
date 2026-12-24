@@ -79,6 +79,29 @@ describe("ConfigProviderPlugin.Plugin", () => {
     }),
   )
 
+  it.effect("normalizes bare AI SDK package specifiers for custom providers", () =>
+    Effect.gen(function* () {
+      const models = yield* Model.Service
+      yield* addPlugin([
+        new Document({
+          type: "document",
+          info: decode({
+            providers: {
+              proxy: {
+                package: "@ai-sdk/openai-compatible",
+                settings: { baseURL: "https://proxy.test/v1" },
+                models: { chat: {} },
+              },
+            },
+          }),
+        }),
+      ])
+      const model = required(yield* models.get(Provider.ID.make("proxy"), Model.ID.make("chat")))
+      expect(model.package).toBe("@opencode/ai/providers/openai-compatible")
+      yield* ModelResolver.fromCatalogModel(model)
+    }),
+  )
+
   it.effect("keeps provider and model compatibility precedence across config documents", () =>
     Effect.gen(function* () {
       const providers = yield* Provider.Service

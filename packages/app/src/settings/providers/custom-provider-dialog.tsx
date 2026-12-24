@@ -12,7 +12,7 @@ import { showToast } from "@/shell/notifications/toast"
 import "@/settings/settings.css"
 
 /** The AI SDK factory a plain OpenAI-compatible endpoint needs. */
-const COMPATIBLE_PACKAGE = "@ai-sdk/openai-compatible"
+const COMPATIBLE_PACKAGE = "aisdk:@ai-sdk/openai-compatible"
 
 const DETECT_TIMEOUT_MS = 8_000
 

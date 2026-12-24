@@ -14,6 +14,15 @@ import { Variant } from "../../variant.js"
 import { ConfigIntegration } from "../integration.js"
 import { ConfigEntryObserver } from "./entry-observer.js"
 
+const AI_SDK_PACKAGE = "@ai-sdk/"
+
+/** Bare AI SDK package names are accepted from older configs; they need the runtime prefix. */
+function normalizeAISDKPackage(pkg: string | undefined) {
+  return pkg !== undefined && pkg.startsWith(AI_SDK_PACKAGE) && !pkg.startsWith("aisdk:")
+    ? `aisdk:${pkg}`
+    : pkg
+}
+
 export const Plugin = define({
   id: "opencode.config.provider",
   effect: Effect.fn(function* (ctx) {
@@ -195,7 +204,7 @@ function overlayProvider(
     provider.activation = "enabled"
     if (item.canonical !== undefined) provider.canonical = item.canonical
     if (item.name) provider.name = item.name
-    if (item.package !== undefined) provider.package = item.package
+    if (item.package !== undefined) provider.package = normalizeAISDKPackage(item.package)
     if (item.compatibility !== undefined) provider.compatibility = { ...provider.compatibility, ...item.compatibility }
     if (item.settings !== undefined) provider.settings = Provider.mergeOverlay(provider.settings, item.settings)
     if (item.headers !== undefined) provider.headers = Provider.mergeHeaders(provider.headers, item.headers)
@@ -226,7 +235,7 @@ function overlay(
     if (config.modelID !== undefined) model.modelID = config.modelID
     if (config.releaseDate !== undefined) model.time = { released: Date.parse(config.releaseDate) }
     if (config.compatibility !== undefined) model.compatibility = { ...model.compatibility, ...config.compatibility }
-    if (config.package !== undefined) model.package = config.package
+    if (config.package !== undefined) model.package = normalizeAISDKPackage(config.package)
     if (config.settings !== undefined) model.settings = Provider.mergeOverlay(model.settings, config.settings)
     if (config.headers !== undefined) model.headers = Provider.mergeHeaders(model.headers, config.headers)
     if (config.body !== undefined) model.body = Provider.mergeOverlay(model.body, config.body)
