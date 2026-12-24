@@ -140,7 +140,7 @@ describe("writeCustomProvider", () => {
       expect(config.provider.zen.options.baseURL).toBe("http://127.0.0.1:8787/v1")
       expect(config.provider["verify-test"]).toEqual({
         name: "Verify Test",
-        package: "@ai-sdk/openai-compatible",
+        package: "aisdk:@ai-sdk/openai-compatible",
         settings: { baseURL: "https://example.test/v1" },
         models: { m1: { name: "m1" }, m2: { name: "m2" } },
       })
@@ -184,9 +184,35 @@ describe("writePreset", () => {
       expect(result).toEqual({ ok: true, path: file })
       expect(JSON.parse(readFileSync(file, "utf8")).provider.demonroute).toEqual({
         name: "Demon Route",
-        package: "@ai-sdk/openai-compatible",
+        package: "aisdk:@ai-sdk/openai-compatible",
         settings: { baseURL: "https://api.demonroute.com/v1" },
         models: { m1: { name: "m1" }, m2: { name: "m2" } },
+      })
+    } finally {
+      cleanup()
+    }
+  })
+
+  test("writes the Malbe Free custom provider with the AI SDK package prefix", () => {
+    const { file, cleanup } = tempDir()
+
+    try {
+      const result = writePreset(file, {
+        provider: "malbe-free",
+        label: "Malbe Free (Kilo Gateway)",
+        baseURL: "https://ai-gateway.kilo.ai/api/v1",
+        models: ["upstage/solar-mini-4-5-free", "kilo-auto/free"],
+      })
+
+      expect(result).toEqual({ ok: true, path: file })
+      expect(JSON.parse(readFileSync(file, "utf8")).provider["malbe-free"]).toEqual({
+        name: "Malbe Free (Kilo Gateway)",
+        package: "aisdk:@ai-sdk/openai-compatible",
+        settings: { baseURL: "https://ai-gateway.kilo.ai/api/v1" },
+        models: {
+          "upstage/solar-mini-4-5-free": { name: "upstage/solar-mini-4-5-free" },
+          "kilo-auto/free": { name: "kilo-auto/free" },
+        },
       })
     } finally {
       cleanup()

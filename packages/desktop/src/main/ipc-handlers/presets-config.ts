@@ -80,7 +80,7 @@ export function writeCustomProvider(
 
     config.provider = {
       ...providers,
-      [entry.id]: { ...previous, name: entry.name, package: "@ai-sdk/openai-compatible", settings: { baseURL: entry.baseURL }, models },
+      [entry.id]: { ...previous, name: entry.name, package: "aisdk:@ai-sdk/openai-compatible", settings: { baseURL: entry.baseURL }, models },
     }
   })
 }

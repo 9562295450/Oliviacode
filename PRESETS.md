@@ -49,7 +49,7 @@ not in the engine's catalogue, so applying it writes a full custom provider inst
   "provider": {
     "<provider>": {
       "name": "<label from the add-on>",
-      "package": "@ai-sdk/openai-compatible",
+      "package": "aisdk:@ai-sdk/openai-compatible",
       "settings": { "baseURL": "<baseURL from the add-on>" },
       "models": { "<model id>": { "name": "<model id>" } }
     }

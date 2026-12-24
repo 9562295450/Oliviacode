@@ -24,11 +24,11 @@
     {
       "id": "malbe-free",
       "label": "Malbe Free (Kilo Gateway)",
-      "description": "Community template. Points a Malbe Free OpenAI-compatible provider at Kilo Gateway's anonymous free tier. Supply no credential for the anonymous free tier, and follow Kilo's terms and rate limits. Use only for beta/non-sensitive prompts; free models may train on or log prompts.",
+      "description": "Community template. Points a Malbe Free OpenAI-compatible provider at Kilo Gateway's free tier. Use the literal key `public` as the credential; follow Kilo's terms and rate limits. Use only for beta/non-sensitive prompts; free models may train on or log prompts.",
       "provider": "malbe-free",
       "baseURL": "https://ai-gateway.kilo.ai/api/v1",
       "docsURL": "https://ai-gateway.kilo.ai",
-      "keyHint": "Anonymous free tier; no key required. Rate-limited per IP.",
+      "keyHint": "Free tier: use public as the API key. Rate-limited per IP.",
       "models": [
         "upstage/solar-mini-4-5-free",
         "kilo-auto/free"
