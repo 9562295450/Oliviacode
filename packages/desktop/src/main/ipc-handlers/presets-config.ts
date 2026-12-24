@@ -87,15 +87,29 @@ function updateIfChanged(
   }
 }
 
-const OPENAI_COMPATIBLE_PACKAGE = "@opencode/ai/providers/openai-compatible"
+const OPENAI_COMPATIBLE_NPM = "@ai-sdk/openai-compatible"
+const OPENAI_COMPATIBLE_PACKAGE = "aisdk:@ai-sdk/openai-compatible"
+const BUILTIN_OPENAI_COMPATIBLE = "@opencode/ai/providers/openai-compatible"
 const AI_SDK_COMPATIBLE_PACKAGES = new Set([
   "@ai-sdk/openai-compatible",
   "@ai-sdk/openai-compatible/responses",
+  BUILTIN_OPENAI_COMPATIBLE,
 ])
 
-function needsOpenAICompatiblePackage(pkg: unknown) {
+function stripAISDKPrefix(pkg: string) {
+  return pkg.startsWith("aisdk:") ? pkg.slice("aisdk:".length) : pkg
+}
+
+function isCompatiblePackage(pkg: unknown) {
   if (pkg === undefined || pkg === "") return true
-  return typeof pkg === "string" && AI_SDK_COMPATIBLE_PACKAGES.has(pkg)
+  if (typeof pkg !== "string") return false
+  return AI_SDK_COMPATIBLE_PACKAGES.has(stripAISDKPrefix(pkg))
+}
+
+function compatibleNpmPackage(pkg: unknown) {
+  if (pkg === undefined || pkg === "") return OPENAI_COMPATIBLE_NPM
+  if (typeof pkg !== "string") return undefined
+  return AI_SDK_COMPATIBLE_PACKAGES.has(stripAISDKPrefix(pkg)) ? OPENAI_COMPATIBLE_NPM : undefined
 }
 
 /** Rewrites old custom configs that still carry a bare or missing AI SDK package. */
@@ -108,18 +122,33 @@ export function migrateProviderPackages(file: string): WriteResult {
       const provider = asRecord(entry)
       if (!provider) continue
 
-      // A native provider names its package (or an npm module); anything else with no
-      // package is a custom OpenAI-compatible endpoint from an older build.
+      // The engine resolves OpenAI-compatible providers through `npm` and reads the
+      // endpoint from `options.baseURL`. Older builds wrote `package` + `settings`.
+      // Keep those fields for the app's own readers and add the ones the engine needs.
       const hasNpm = typeof provider.npm === "string" && provider.npm.length > 0
-      if (!hasNpm && needsOpenAICompatiblePackage(provider.package))
-        provider.package = OPENAI_COMPATIBLE_PACKAGE
+      const npmPackage = hasNpm ? compatibleNpmPackage(provider.npm) : OPENAI_COMPATIBLE_NPM
+
+      if (npmPackage) {
+        provider.npm = npmPackage
+        if (!hasNpm || !isCompatiblePackage(provider.package))
+          provider.package = OPENAI_COMPATIBLE_PACKAGE
+      }
+
+      const options = { ...(asRecord(provider.options) ?? {}) }
+      const settings = { ...(asRecord(provider.settings) ?? {}) }
+      if (typeof options.baseURL !== "string" && typeof settings.baseURL === "string") options.baseURL = settings.baseURL
+      if (typeof options.apiKey !== "string" && typeof settings.apiKey === "string") options.apiKey = settings.apiKey
+      if (options.timeout === undefined && settings.timeout !== undefined) options.timeout = settings.timeout
+      if (options.headers === undefined && settings.headers !== undefined) options.headers = settings.headers
+      provider.options = options
+      provider.settings = settings
 
       const models = asRecord(provider.models)
-      if (!models) continue
-      for (const model of Object.values(models)) {
-        const item = asRecord(model)
-        if (!item) continue
-        if (needsOpenAICompatiblePackage(item.package)) item.package = OPENAI_COMPATIBLE_PACKAGE
+      if (models && npmPackage) {
+        for (const model of Object.values(models)) {
+          const item = asRecord(model)
+          if (item) item.package = OPENAI_COMPATIBLE_PACKAGE
+        }
       }
     }
   })
@@ -160,11 +189,21 @@ export function writeCustomProvider(
   return update(file, (config) => {
     const providers = asRecord(config.provider) ?? {}
     const previous = asRecord(providers[entry.id]) ?? {}
-    const models = Object.fromEntries(entry.models.map((model) => [model, { name: model }]))
+    const models = Object.fromEntries(
+      entry.models.map((model) => [model, { name: model, package: OPENAI_COMPATIBLE_PACKAGE }]),
+    )
 
     config.provider = {
       ...providers,
-      [entry.id]: { ...previous, name: entry.name, package: "aisdk:@ai-sdk/openai-compatible", settings: { baseURL: entry.baseURL }, models },
+      [entry.id]: {
+        ...previous,
+        name: entry.name,
+        npm: OPENAI_COMPATIBLE_NPM,
+        package: OPENAI_COMPATIBLE_PACKAGE,
+        options: { ...(asRecord(previous.options) ?? {}), baseURL: entry.baseURL },
+        settings: { ...(asRecord(previous.settings) ?? {}), baseURL: entry.baseURL },
+        models,
+      },
     }
   })
 }

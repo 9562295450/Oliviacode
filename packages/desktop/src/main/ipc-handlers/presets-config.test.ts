@@ -65,14 +65,22 @@ describe("migrateProviderPackages", () => {
       expect(migrateProviderPackages(file)).toEqual({ ok: true, path: file })
 
       const config = JSON.parse(readFileSync(file, "utf8"))
-      expect(config.provider["malbe-free"].package).toBe("@opencode/ai/providers/openai-compatible")
+      expect(config.provider["malbe-free"].npm).toBe("@ai-sdk/openai-compatible")
+      expect(config.provider["malbe-free"].package).toBe("aisdk:@ai-sdk/openai-compatible")
+      expect(config.provider["malbe-free"].options.baseURL).toBe("https://ai-gateway.kilo.ai/api/v1")
       expect(config.provider["malbe-free"].models["upstage/solar-mini-4-5-free"].package).toBe(
-        "@opencode/ai/providers/openai-compatible",
+        "aisdk:@ai-sdk/openai-compatible",
       )
-      expect(config.provider["old-custom"].package).toBe("@opencode/ai/providers/openai-compatible")
-      expect(config.provider.native.package).toBe("@opencode/ai/providers/openai-compatible")
+      expect(config.provider["old-custom"].npm).toBe("@ai-sdk/openai-compatible")
+      expect(config.provider["old-custom"].package).toBe("aisdk:@ai-sdk/openai-compatible")
+      expect(config.provider["old-custom"].options.baseURL).toBe("https://example.com/v1")
+      expect(config.provider.native.npm).toBe("@ai-sdk/openai-compatible")
+      expect(config.provider.native.package).toBe("aisdk:@ai-sdk/openai-compatible")
+      expect(config.provider.native.options.baseURL).toBe("https://example.com/v2")
+      expect(config.provider["native-npm"].npm).toBe("@ai-sdk/openai-compatible")
       expect(config.provider["native-npm"].package).toBeUndefined()
-      expect(config.provider["no-url"].package).toBe("@opencode/ai/providers/openai-compatible")
+      expect(config.provider["no-url"].npm).toBe("@ai-sdk/openai-compatible")
+      expect(config.provider["no-url"].package).toBe("aisdk:@ai-sdk/openai-compatible")
 
       const before = readFileSync(file, "utf8")
       expect(migrateProviderPackages(file)).toEqual({ ok: true, path: file })
@@ -110,9 +118,11 @@ test("migrates the engine jsonc config the app prefers", () => {
       expect(migrateEngineConfig()).toEqual({ ok: true, path: path.join(dir, "opencode/opencode.jsonc") })
 
       const config = JSON.parse(readFileSync(path.join(dir, "opencode/opencode.jsonc"), "utf8"))
-      expect(config.provider["free-600m-provider"].package).toBe("@opencode/ai/providers/openai-compatible")
+      expect(config.provider["free-600m-provider"].npm).toBe("@ai-sdk/openai-compatible")
+      expect(config.provider["free-600m-provider"].package).toBe("aisdk:@ai-sdk/openai-compatible")
+      expect(config.provider["free-600m-provider"].options.baseURL).toBe("https://example.com/v1")
       expect(config.provider["free-600m-provider"].models["gemini-4-neon"].package).toBe(
-        "@opencode/ai/providers/openai-compatible",
+        "aisdk:@ai-sdk/openai-compatible",
       )
     } finally {
       if (previous === undefined) delete process.env.XDG_CONFIG_HOME
@@ -249,9 +259,14 @@ describe("writeCustomProvider", () => {
       expect(config.provider.zen.options.baseURL).toBe("http://127.0.0.1:8787/v1")
       expect(config.provider["verify-test"]).toEqual({
         name: "Verify Test",
+        npm: "@ai-sdk/openai-compatible",
         package: "aisdk:@ai-sdk/openai-compatible",
+        options: { baseURL: "https://example.test/v1" },
         settings: { baseURL: "https://example.test/v1" },
-        models: { m1: { name: "m1" }, m2: { name: "m2" } },
+        models: {
+          m1: { name: "m1", package: "aisdk:@ai-sdk/openai-compatible" },
+          m2: { name: "m2", package: "aisdk:@ai-sdk/openai-compatible" },
+        },
       })
     } finally {
       cleanup()
@@ -293,9 +308,14 @@ describe("writePreset", () => {
       expect(result).toEqual({ ok: true, path: file })
       expect(JSON.parse(readFileSync(file, "utf8")).provider.demonroute).toEqual({
         name: "Demon Route",
+        npm: "@ai-sdk/openai-compatible",
         package: "aisdk:@ai-sdk/openai-compatible",
+        options: { baseURL: "https://api.demonroute.com/v1" },
         settings: { baseURL: "https://api.demonroute.com/v1" },
-        models: { m1: { name: "m1" }, m2: { name: "m2" } },
+        models: {
+          m1: { name: "m1", package: "aisdk:@ai-sdk/openai-compatible" },
+          m2: { name: "m2", package: "aisdk:@ai-sdk/openai-compatible" },
+        },
       })
     } finally {
       cleanup()
@@ -316,11 +336,13 @@ describe("writePreset", () => {
       expect(result).toEqual({ ok: true, path: file })
       expect(JSON.parse(readFileSync(file, "utf8")).provider["malbe-free"]).toEqual({
         name: "Malbe Free (Kilo Gateway)",
+        npm: "@ai-sdk/openai-compatible",
         package: "aisdk:@ai-sdk/openai-compatible",
+        options: { baseURL: "https://ai-gateway.kilo.ai/api/v1" },
         settings: { baseURL: "https://ai-gateway.kilo.ai/api/v1" },
         models: {
-          "upstage/solar-mini-4-5-free": { name: "upstage/solar-mini-4-5-free" },
-          "kilo-auto/free": { name: "kilo-auto/free" },
+          "upstage/solar-mini-4-5-free": { name: "upstage/solar-mini-4-5-free", package: "aisdk:@ai-sdk/openai-compatible" },
+          "kilo-auto/free": { name: "kilo-auto/free", package: "aisdk:@ai-sdk/openai-compatible" },
         },
       })
     } finally {
