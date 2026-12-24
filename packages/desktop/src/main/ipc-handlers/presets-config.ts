@@ -108,11 +108,11 @@ export function migrateProviderPackages(file: string): WriteResult {
       const provider = asRecord(entry)
       if (!provider) continue
 
-      const settings = asRecord(provider.settings)
-      const baseURL = settings?.baseURL
-      if (typeof baseURL !== "string" || !/^https?:\/\//.test(baseURL)) continue
-
-      if (needsOpenAICompatiblePackage(provider.package)) provider.package = OPENAI_COMPATIBLE_PACKAGE
+      // A native provider names its package (or an npm module); anything else with no
+      // package is a custom OpenAI-compatible endpoint from an older build.
+      const hasNpm = typeof provider.npm === "string" && provider.npm.length > 0
+      if (!hasNpm && needsOpenAICompatiblePackage(provider.package))
+        provider.package = OPENAI_COMPATIBLE_PACKAGE
 
       const models = asRecord(provider.models)
       if (!models) continue
@@ -127,7 +127,20 @@ export function migrateProviderPackages(file: string): WriteResult {
 
 export function migrateEngineConfig(): WriteResult {
   const configDir = process.env.XDG_CONFIG_HOME ?? path.join(homedir(), ".config")
-  return migrateProviderPackages(path.join(configDir, "opencode/opencode.json"))
+  const directory = path.join(configDir, "opencode")
+  const candidates = ["opencode.json", "opencode.jsonc"]
+    .map((name) => path.join(directory, name))
+    .filter((file) => existsSync(file))
+
+  if (candidates.length === 0) return { ok: true, path: path.join(directory, "opencode.json") }
+
+  let last: WriteResult = { ok: false, path: candidates[0]!, error: "no config candidates" }
+  for (const file of candidates) {
+    const result = migrateProviderPackages(file)
+    if (result.ok) return result
+    last = result
+  }
+  return last
 }
 
 export function writeProviderBaseURL(file: string, provider: string, baseURL: string): WriteResult {

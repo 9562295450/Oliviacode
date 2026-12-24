@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import {
+  migrateEngineConfig,
   migrateProviderPackages,
   stripBom,
   writeCustomProvider,
@@ -47,6 +48,12 @@ describe("migrateProviderPackages", () => {
                 settings: { baseURL: "https://example.com/v2" },
                 models: { chat: { name: "chat" } },
               },
+              "native-npm": {
+                name: "Native npm",
+                npm: "@opencode/ai/providers/openai-compatible",
+                settings: {},
+                models: { chat: { name: "chat" } },
+              },
               "no-url": { name: "No URL", settings: {}, models: { chat: { name: "chat" } } },
             },
           },
@@ -64,7 +71,8 @@ describe("migrateProviderPackages", () => {
       )
       expect(config.provider["old-custom"].package).toBe("@opencode/ai/providers/openai-compatible")
       expect(config.provider.native.package).toBe("@opencode/ai/providers/openai-compatible")
-      expect(config.provider["no-url"].package).toBeUndefined()
+      expect(config.provider["native-npm"].package).toBeUndefined()
+      expect(config.provider["no-url"].package).toBe("@opencode/ai/providers/openai-compatible")
 
       const before = readFileSync(file, "utf8")
       expect(migrateProviderPackages(file)).toEqual({ ok: true, path: file })
@@ -75,6 +83,43 @@ describe("migrateProviderPackages", () => {
   })
 })
 
+test("migrates the engine jsonc config the app prefers", () => {
+    const { dir, cleanup } = tempDir()
+    const previous = process.env.XDG_CONFIG_HOME
+
+    try {
+      mkdirSync(path.join(dir, "opencode"), { recursive: true })
+      process.env.XDG_CONFIG_HOME = dir
+      writeFileSync(
+        path.join(dir, "opencode/opencode.jsonc"),
+        JSON.stringify(
+          {
+            provider: {
+              "free-600m-provider": {
+                name: "Free 600M",
+                settings: { baseURL: "https://example.com/v1" },
+                models: { "gemini-4-neon": { name: "gemini-4-neon" } },
+              },
+            },
+          },
+          null,
+          2,
+        ) + "\n",
+      )
+
+      expect(migrateEngineConfig()).toEqual({ ok: true, path: path.join(dir, "opencode/opencode.jsonc") })
+
+      const config = JSON.parse(readFileSync(path.join(dir, "opencode/opencode.jsonc"), "utf8"))
+      expect(config.provider["free-600m-provider"].package).toBe("@opencode/ai/providers/openai-compatible")
+      expect(config.provider["free-600m-provider"].models["gemini-4-neon"].package).toBe(
+        "@opencode/ai/providers/openai-compatible",
+      )
+    } finally {
+      if (previous === undefined) delete process.env.XDG_CONFIG_HOME
+      else process.env.XDG_CONFIG_HOME = previous
+      cleanup()
+    }
+  })
 describe("writeProviderBaseURL", () => {
   test("writes through a UTF-8 BOM and heals the file", () => {
     const { file, cleanup } = tempDir()
