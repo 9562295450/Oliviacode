@@ -3,6 +3,7 @@ export * as DesktopInitialization from "./desktop-initialization"
 import { app } from "electron"
 import { Context, Effect, Layer } from "effect"
 import { DesktopLogging } from "../native/logging"
+import { migrateEngineConfig } from "../ipc-handlers/presets-config"
 import { marks } from "./marks"
 import {
   isolateEngineEnvironment,
@@ -24,6 +25,9 @@ export const layer = Layer.effect(
     const logging = yield* DesktopLogging.Service
     yield* preferApplicationEnvironment
     yield* isolateEngineEnvironment
+    const migration = yield* Effect.try(() => migrateEngineConfig())
+    if (!migration.ok)
+      yield* Effect.logWarning("provider package migration skipped", { path: migration.path, error: migration.error })
     // System certificates, the proxy and the net log serve later network work; the first window and
     // its IPC port do not wait for them.
     yield* Effect.forkScoped(

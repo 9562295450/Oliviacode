@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
+import { homedir } from "node:os"
 
 /**
  * File plumbing for provider add-ons.
@@ -57,6 +58,76 @@ function update(file: string, mutate: (config: Record<string, unknown>) => void)
   } catch (error) {
     return { ok: false, path: file, error: describeFailure(error, file) }
   }
+}
+
+/** Same mutation path, but only writes when the normalized document actually changes. */
+function updateIfChanged(
+  file: string,
+  mutate: (config: Record<string, unknown>) => void,
+): WriteResult {
+  try {
+    if (!existsSync(file)) return { ok: true, path: file }
+    if (file.endsWith(".jsonc") && !parsesAsJson(readFileSync(file, "utf8")))
+      return { ok: false, path: file, error: `${file} contains comments; fix the package by hand.` }
+
+    const original = readFileSync(file, "utf8")
+    const config = asRecord(readJsonFile(file))
+
+    if (!config) return { ok: false, path: file, error: `${file} does not contain a JSON object.` }
+
+    mutate(config)
+
+    const next = JSON.stringify(config, null, 2) + "\n"
+    if (next === original || next === stripBom(original)) return { ok: true, path: file }
+
+    writeFileSync(file, next, "utf8")
+    return { ok: true, path: file }
+  } catch (error) {
+    return { ok: false, path: file, error: describeFailure(error, file) }
+  }
+}
+
+const OPENAI_COMPATIBLE_PACKAGE = "@opencode/ai/providers/openai-compatible"
+const AI_SDK_COMPATIBLE_PACKAGES = new Set([
+  "@ai-sdk/openai-compatible",
+  "@ai-sdk/openai-compatible/responses",
+])
+
+function needsOpenAICompatiblePackage(pkg: unknown) {
+  if (pkg === undefined || pkg === "") return true
+  return typeof pkg === "string" && AI_SDK_COMPATIBLE_PACKAGES.has(pkg)
+}
+
+/** Rewrites old custom configs that still carry a bare or missing AI SDK package. */
+export function migrateProviderPackages(file: string): WriteResult {
+  return updateIfChanged(file, (config) => {
+    const providers = asRecord(config.provider)
+    if (!providers) return
+
+    for (const entry of Object.values(providers)) {
+      const provider = asRecord(entry)
+      if (!provider) continue
+
+      const settings = asRecord(provider.settings)
+      const baseURL = settings?.baseURL
+      if (typeof baseURL !== "string" || !/^https?:\/\//.test(baseURL)) continue
+
+      if (needsOpenAICompatiblePackage(provider.package)) provider.package = OPENAI_COMPATIBLE_PACKAGE
+
+      const models = asRecord(provider.models)
+      if (!models) continue
+      for (const model of Object.values(models)) {
+        const item = asRecord(model)
+        if (!item) continue
+        if (needsOpenAICompatiblePackage(item.package)) item.package = OPENAI_COMPATIBLE_PACKAGE
+      }
+    }
+  })
+}
+
+export function migrateEngineConfig(): WriteResult {
+  const configDir = process.env.XDG_CONFIG_HOME ?? path.join(homedir(), ".config")
+  return migrateProviderPackages(path.join(configDir, "opencode/opencode.json"))
 }
 
 export function writeProviderBaseURL(file: string, provider: string, baseURL: string): WriteResult {

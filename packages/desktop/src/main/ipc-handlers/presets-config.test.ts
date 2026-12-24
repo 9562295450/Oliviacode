@@ -2,7 +2,13 @@ import { describe, expect, test } from "bun:test"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { stripBom, writeCustomProvider, writePreset, writeProviderBaseURL } from "./presets-config"
+import {
+  migrateProviderPackages,
+  stripBom,
+  writeCustomProvider,
+  writePreset,
+  writeProviderBaseURL,
+} from "./presets-config"
 
 const BOM = "\uFEFF"
 
@@ -10,6 +16,64 @@ function tempDir() {
   const dir = mkdtempSync(path.join(tmpdir(), "presets-config-"))
   return { dir, file: path.join(dir, "opencode.json"), cleanup: () => rmSync(dir, { recursive: true, force: true }) }
 }
+
+describe("migrateProviderPackages", () => {
+  test("fills missing and bare AI SDK packages for OpenAI-compatible providers", () => {
+    const { file, cleanup } = tempDir()
+
+    try {
+      writeFileSync(
+        file,
+        JSON.stringify(
+          {
+            provider: {
+              "malbe-free": {
+                name: "Malbe Free",
+                settings: { baseURL: "https://ai-gateway.kilo.ai/api/v1" },
+                models: {
+                  "upstage/solar-mini-4-5-free": { name: "upstage/solar-mini-4-5-free" },
+                  "kilo-auto/free": { name: "kilo-auto/free" },
+                },
+              },
+              "old-custom": {
+                name: "Old Custom",
+                package: "@ai-sdk/openai-compatible",
+                settings: { baseURL: "https://example.com/v1" },
+                models: { chat: { name: "chat" } },
+              },
+              native: {
+                name: "Native",
+                package: "@opencode/ai/providers/openai-compatible",
+                settings: { baseURL: "https://example.com/v2" },
+                models: { chat: { name: "chat" } },
+              },
+              "no-url": { name: "No URL", settings: {}, models: { chat: { name: "chat" } } },
+            },
+          },
+          null,
+          2,
+        ) + "\n",
+      )
+
+      expect(migrateProviderPackages(file)).toEqual({ ok: true, path: file })
+
+      const config = JSON.parse(readFileSync(file, "utf8"))
+      expect(config.provider["malbe-free"].package).toBe("@opencode/ai/providers/openai-compatible")
+      expect(config.provider["malbe-free"].models["upstage/solar-mini-4-5-free"].package).toBe(
+        "@opencode/ai/providers/openai-compatible",
+      )
+      expect(config.provider["old-custom"].package).toBe("@opencode/ai/providers/openai-compatible")
+      expect(config.provider.native.package).toBe("@opencode/ai/providers/openai-compatible")
+      expect(config.provider["no-url"].package).toBeUndefined()
+
+      const before = readFileSync(file, "utf8")
+      expect(migrateProviderPackages(file)).toEqual({ ok: true, path: file })
+      expect(readFileSync(file, "utf8")).toBe(before)
+    } finally {
+      cleanup()
+    }
+  })
+})
 
 describe("writeProviderBaseURL", () => {
   test("writes through a UTF-8 BOM and heals the file", () => {

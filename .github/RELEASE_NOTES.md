@@ -1,9 +1,9 @@
-## Oliviacode 2.3.3
+## Oliviacode 2.3.4
 
-**Malbe Free Gateway, sponsor slots, and the 2.3.3 release path are packaged.** Add Malbe Free in
+**Malbe Free Gateway, sponsor slots, and the 2.3.4 release path are packaged.** Add Malbe Free in
 Settings → Providers applies the Kilo Gateway free tier as a `malbe-free` provider using the
 literal key `public`. Sponsor slots are in the sidebar/footer and egress-wait, with manifest
-failures hidden. The release stamp and updater feed are rebuilt for 2.3.3.
+failures hidden. The release stamp and updater feed are rebuilt for 2.3.4.
 
 A provider-agnostic, open-source desktop AI client. Nothing is preconfigured: no provider, no
 endpoint in the code, no credential. You connect an account, or you don't.
@@ -11,10 +11,10 @@ endpoint in the code, no credential. You connect an account, or you don't.
 ### Downloads
 | Platform | File |
 | --- | --- |
-| Windows 10/11 x64 | `Oliviacode-Setup-2.3.3.exe` |
-| macOS Apple Silicon (arm64) | `Oliviacode-2.3.3-arm64.dmg` |
-| macOS Intel (x64) | `Oliviacode-2.3.3-x64.dmg` |
-| Linux x64 | `Oliviacode-2.3.3-x64.AppImage`, `Oliviacode-2.3.3-x64.deb`, `Oliviacode-2.3.3-x64.rpm` |
+| Windows 10/11 x64 | `Oliviacode-Setup-2.3.4.exe` |
+| macOS Apple Silicon (arm64) | `Oliviacode-2.3.4-arm64.dmg` |
+| macOS Intel (x64) | `Oliviacode-2.3.4-x64.dmg` |
+| Linux x64 | `Oliviacode-2.3.4-x64.AppImage`, `Oliviacode-2.3.4-x64.deb`, `Oliviacode-2.3.4-x64.rpm` |
 
 macOS and Linux packages are built by the release workflow on native runners. They are unsigned;
 see the platform notes below.
@@ -28,6 +28,9 @@ see the platform notes below.
 - Default: `upstage/solar-mini-4-5-free`; fallback: `kilo-auto/free`.
 - **Fixes the Malbe Free resolution error:** writes the AI SDK package with its `aisdk:` prefix,
   so the model resolves instead of failing with `Unsupported package`.
+- **Migrates older provider configs:** on startup, rewrites missing or bare AI SDK packages on
+  OpenAI-compatible custom providers to the native package, so old configs work without
+  re-adding the provider.
 - The free tier uses the literal key `public`, is rate-limited per IP, and may train on or log
   prompts. The app labels it as a temporary beta gateway, not Malbe-hosted infrastructure.
 - Direct client→Kilo keeps per-user IP limits; central GRAFT proxying sees one IP. Use direct mode
@@ -41,7 +44,7 @@ see the platform notes below.
   network.
 
 **Release path**
-- Desktop release stamp bumped to 2.3.3.
+- Desktop release stamp bumped to 2.3.4.
 - Update feed reads the stamped desktop version through `pack.ts`.
 - Automatic update path is GitHub Releases latest/download; the release must stay non-draft and
   non-prerelease.
@@ -51,7 +54,7 @@ see the platform notes below.
 - GRAFT capacity and ad-revenue planning docs are updated.
 
 ### Verify before you run
-- `Oliviacode-Setup-2.3.3.exe` — SHA-256 is in `SHA256SUMS.txt` after the release completes.
+- `Oliviacode-Setup-2.3.4.exe` — SHA-256 is in `SHA256SUMS.txt` after the release completes.
 - `SHA256SUMS.txt` carries the SHA-256 for every artifact on this release; it is rewritten from
   GitHub's own digests once the macOS and Linux jobs finish.
 - The Windows installer is unsigned. SmartScreen asks you to confirm the publisher; check the hash
@@ -61,7 +64,7 @@ see the platform notes below.
 
 ### Installing this one
 - 2.2.36 and newer installs can take this release through the built-in updater.
-- Manual: `Oliviacode-Setup-2.3.3.exe`.
+- Manual: `Oliviacode-Setup-2.3.4.exe`.
 - If an update ever finishes without the app, the installer says so and names the path it could not
   find instead of leaving a shortcut that opens nothing.
 - macOS builds are unsigned, so automatic updates are not enabled there; download new versions from
@@ -72,7 +75,7 @@ see the platform notes below.
 ### Platform notes
 - **macOS:** the app is not notarized. First launch: right-click the app, choose **Open**, then
   confirm. Drag it to Applications from the dmg.
-- **Linux AppImage:** `chmod +x Oliviacode-2.3.3-x64.AppImage` then run it. The deb and rpm packages
+- **Linux AppImage:** `chmod +x Oliviacode-2.3.4-x64.AppImage` then run it. The deb and rpm packages
   install the same app for your package manager.
 - **Windows:** the installer is per-user and does not require an administrator.
 
