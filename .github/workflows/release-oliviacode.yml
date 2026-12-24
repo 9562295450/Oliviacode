@@ -63,7 +63,7 @@ jobs:
         with:
           draft: false
           prerelease: false
-          generate_release_notes: true
+          body_path: .github/RELEASE_NOTES.md
           files: |
             dist/desktop/Oliviacode-Setup-*.exe
             dist/desktop/Oliviacode-Setup-*.exe.blockmap
