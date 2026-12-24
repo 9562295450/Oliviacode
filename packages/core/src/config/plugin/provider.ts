@@ -17,10 +17,8 @@ import { ConfigEntryObserver } from "./entry-observer.js"
 const AI_SDK_PACKAGE = "@ai-sdk/"
 
 /** Bare AI SDK package names are accepted from older configs; they need the runtime prefix. */
-function normalizeAISDKPackage(pkg: string | undefined) {
-  return pkg !== undefined && pkg.startsWith(AI_SDK_PACKAGE) && !pkg.startsWith("aisdk:")
-    ? `aisdk:${pkg}`
-    : pkg
+function normalizeAISDKPackage(pkg: string) {
+  return pkg.startsWith(AI_SDK_PACKAGE) && !pkg.startsWith("aisdk:") ? `aisdk:${pkg}` : pkg
 }
 
 export const Plugin = define({
