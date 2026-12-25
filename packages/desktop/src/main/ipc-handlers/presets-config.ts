@@ -41,6 +41,34 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 
 type WriteOptions = { readonly anonymous?: boolean }
 
+/** Per-model token limits. Partial when merging into an existing config; both values when written fresh. */
+export type ModelLimit = { readonly context?: number; readonly output?: number }
+export type ModelLimitMap = Readonly<Record<string, ModelLimit>>
+
+export type ProviderModelSync = {
+  readonly provider: string
+  readonly models: readonly string[]
+  readonly modelLimits?: ModelLimitMap
+}
+
+function positiveInteger(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined
+}
+
+function normalizeLimit(value: unknown): ModelLimit | undefined {
+  const record = asRecord(value)
+  if (!record) return undefined
+
+  const context = positiveInteger(record.context)
+  const output = positiveInteger(record.output)
+  if (context === undefined && output === undefined) return undefined
+
+  return {
+    ...(context !== undefined ? { context } : {}),
+    ...(output !== undefined ? { output } : {}),
+  }
+}
+
 /**
  * Resolves an add-on's anonymous flag. Cached copies of a shipped starter written by an older
  * build do not carry fields added since (such as `anonymous`), so a community entry falls back
@@ -362,10 +390,16 @@ export function writeProviderBaseURL(
   })
 }
 
-/** A custom OpenAI-compatible provider typed into the add-provider dialog. */
+/** A custom OpenAI-compatible provider typed into the add-provider dialog or applied from a preset. */
 export function writeCustomProvider(
   file: string,
-  entry: { id: string; name: string; baseURL: string; models: readonly string[] },
+  entry: {
+    id: string
+    name: string
+    baseURL: string
+    models: readonly string[]
+    modelLimits?: ModelLimitMap
+  },
   options: WriteOptions = {},
 ): WriteResult {
   return update(file, (config) => {
@@ -373,7 +407,17 @@ export function writeCustomProvider(
     const raw = asRecord(providers[entry.id]) ?? {}
     const previous = options.anonymous ? withoutProviderAuth(raw) : raw
     const models = Object.fromEntries(
-      entry.models.map((model) => [model, { name: model, package: OPENAI_COMPATIBLE_PACKAGE }]),
+      entry.models.map((model) => {
+        const limit = normalizeLimit(entry.modelLimits?.[model])
+        return [
+          model,
+          {
+            name: model,
+            package: OPENAI_COMPATIBLE_PACKAGE,
+            ...(limit ? { limit } : {}),
+          },
+        ]
+      }),
     )
 
     config.provider = {
@@ -404,17 +448,97 @@ export function writePreset(
     label: string
     baseURL: string
     models?: readonly string[]
+    modelLimits?: ModelLimitMap
     anonymous?: boolean
   },
 ): WriteResult {
   if (entry.models?.length)
     return writeCustomProvider(
       file,
-      { id: entry.provider, name: entry.label, baseURL: entry.baseURL, models: entry.models },
+      {
+        id: entry.provider,
+        name: entry.label,
+        baseURL: entry.baseURL,
+        models: entry.models,
+        modelLimits: entry.modelLimits,
+      },
       { anonymous: entry.anonymous },
     )
 
   return writeProviderBaseURL(file, entry.provider, entry.baseURL, { anonymous: entry.anonymous })
+}
+
+/**
+ * Adds missing starter models and fills missing context/output limits on an existing provider.
+ * Existing models, per-model settings, and explicit user limits are preserved; providers the
+ * user never configured are not created.
+ */
+export function mergeProviderModels(file: string, updates: readonly ProviderModelSync[]): WriteResult {
+  return updateIfChanged(file, (config) => {
+    const providers = asRecord(config.provider)
+    if (!providers) return
+
+    for (const update of updates) {
+      const entry = asRecord(providers[update.provider])
+      if (!entry || update.models.length === 0) continue
+
+      const existing = asRecord(entry.models)
+      const models = existing ?? {}
+
+      for (const id of update.models) {
+        const wanted = normalizeLimit(update.modelLimits?.[id])
+        const current = asRecord(models[id])
+
+        if (!current) {
+          models[id] = {
+            name: id,
+            package: OPENAI_COMPATIBLE_PACKAGE,
+            ...(wanted ? { limit: wanted } : {}),
+          }
+          continue
+        }
+
+        if (current.package === undefined) current.package = OPENAI_COMPATIBLE_PACKAGE
+
+        if (!wanted) continue
+
+        const currentLimit = asRecord(current.limit) ?? {}
+        const nextLimit: Record<string, unknown> = { ...currentLimit }
+        let limitChanged = false
+
+        for (const key of ["context", "output"] as const) {
+          const value = wanted[key]
+          if (value !== undefined && positiveInteger(currentLimit[key]) === undefined) {
+            nextLimit[key] = value
+            limitChanged = true
+          }
+        }
+
+        if (limitChanged) current.limit = nextLimit
+      }
+
+      if (!existing) entry.models = models
+    }
+  })
+}
+
+/** Startup migration for existing installs whose saved starter provider lacks models or limits. */
+export function migrateStarterModels(updates: readonly ProviderModelSync[]): WriteResult {
+  const configDir = process.env.XDG_CONFIG_HOME ?? path.join(homedir(), ".config")
+  const directory = path.join(configDir, "opencode")
+  const candidates = ["opencode.json", "opencode.jsonc"]
+    .map((name) => path.join(directory, name))
+    .filter((file) => existsSync(file))
+
+  if (candidates.length === 0) return { ok: true, path: path.join(directory, "opencode.json") }
+
+  let last: WriteResult = { ok: false, path: candidates[0]!, error: "no config candidates" }
+  for (const file of candidates) {
+    const result = mergeProviderModels(file, updates)
+    if (result.ok) return result
+    last = result
+  }
+  return last
 }
 
 /** A failure the user can act on: which file, which errno, which JSON position. */

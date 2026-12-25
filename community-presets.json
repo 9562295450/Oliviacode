@@ -46,7 +46,24 @@
         "openrouter/free",
         "reflection/beam-contributor",
         "stealth/glyph-cluster"
-      ]
+      ],
+      "modelLimits": {
+        "kilo-auto/free": { "context": 256000, "output": 32768 },
+        "upstage/solar-mini-4-5-free": { "context": 524288, "output": 131072 },
+        "prime-intellect/intellect-4:free": { "context": 1048576, "output": 131072 },
+        "~recursive/flint-latest:free": { "context": 262144, "output": 235929 },
+        "recursive/flint-v1.1:free": { "context": 262144, "output": 235929 },
+        "scaledown/toolcall:free": { "context": 1000000, "output": 900000 },
+        "liquid/lfm-3-1.7b:free": { "context": 262144, "output": 8192 },
+        "particle-ai/particle-1:free": { "context": 1048576, "output": 943718 },
+        "nvidia/nemotron-3.5-super-vl:free": { "context": 1000000, "output": 131072 },
+        "nvidia/nemotron-3.5-lightning:free": { "context": 1000000, "output": 65000 },
+        "nvidia/nemotron-3-ultra-550b-a55b:free": { "context": 1000000, "output": 65536 },
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free": { "context": 256000, "output": 65536 },
+        "openrouter/free": { "context": 200000, "output": 32000 },
+        "reflection/beam-contributor": { "context": 1048576, "output": 131072 },
+        "stealth/glyph-cluster": { "context": 256000, "output": 256000 }
+      }
     },
     {
       "id": "graft-local",

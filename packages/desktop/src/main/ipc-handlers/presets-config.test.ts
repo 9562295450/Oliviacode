@@ -1,11 +1,15 @@
 import { describe, expect, test } from "bun:test"
+import { Schema } from "effect"
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
+import { Preset } from "../../shared/ipc-rpc/presets"
 import {
+  mergeProviderModels,
   migrateAnonymousPlaceholderAuth,
   migrateEngineConfig,
   migrateProviderPackages,
+  migrateStarterModels,
   resolveAnonymous,
   stripAnonymousPlaceholderAuth,
   stripBom,
@@ -15,6 +19,19 @@ import {
 } from "./presets-config"
 
 const BOM = "\uFEFF"
+
+test("validates the shipped community starter including Malbe Free model limits", () => {
+  const raw = JSON.parse(readFileSync(path.resolve(import.meta.dir, "../../../../../community-presets.json"), "utf8"))
+  const starter = Schema.decodeUnknownSync(Schema.Struct({ presets: Schema.Array(Preset) }))(raw)
+  const entry = starter.presets.find((item) => item.id === "malbe-free")
+
+  expect(entry?.models).toHaveLength(15)
+  expect(entry?.modelLimits?.["openrouter/free"]).toEqual({ context: 200_000, output: 32_000 })
+  expect(entry?.modelLimits?.["scaledown/toolcall:free"]).toEqual({
+    context: 1_000_000,
+    output: 900_000,
+  })
+})
 
 function tempDir() {
   const dir = mkdtempSync(path.join(tmpdir(), "presets-config-"))
@@ -619,6 +636,40 @@ describe("writePreset", () => {
     }
   })
 
+  test("writes per-model context and output limits when supplied", () => {
+    const { file, cleanup } = tempDir()
+
+    try {
+      const result = writePreset(file, {
+        provider: "limited",
+        label: "Limited",
+        baseURL: "https://example.test/v1",
+        models: ["m1", "m2", "m3"],
+        modelLimits: {
+          m1: { context: 512_000, output: 64_000 },
+          m2: { context: 262_144, output: 8_192 },
+        },
+      })
+
+      expect(result).toEqual({ ok: true, path: file })
+      expect(JSON.parse(readFileSync(file, "utf8")).provider.limited.models).toEqual({
+        m1: {
+          name: "m1",
+          package: "aisdk:@ai-sdk/openai-compatible",
+          limit: { context: 512_000, output: 64_000 },
+        },
+        m2: {
+          name: "m2",
+          package: "aisdk:@ai-sdk/openai-compatible",
+          limit: { context: 262_144, output: 8_192 },
+        },
+        m3: { name: "m3", package: "aisdk:@ai-sdk/openai-compatible" },
+      })
+    } finally {
+      cleanup()
+    }
+  })
+
   test("writes the Malbe Free custom provider with the AI SDK package prefix", () => {
     const { file, cleanup } = tempDir()
 
@@ -675,12 +726,22 @@ describe("writePreset", () => {
         readFileSync(path.resolve(import.meta.dir, "../../../../../community-presets.json"), "utf8"),
       ) as {
         presets: Array<
-          { id: string; label: string; models?: readonly string[]; anonymous?: boolean } & Record<string, unknown>
+          {
+            id: string
+            label: string
+            models?: readonly string[]
+            modelLimits?: Record<string, { context: number; output: number }>
+            anonymous?: boolean
+          } & Record<string, unknown>
         >
       }
       const entry = presets.presets.find((item) => item.id === "malbe-free")
       expect(entry?.anonymous).toBe(true)
       if (!entry) throw new Error("malbe-free entry missing")
+      if (!entry.modelLimits) throw new Error("malbe-free modelLimits missing")
+      expect(entry.models?.length).toBe(15)
+      expect(entry.modelLimits["upstage/solar-mini-4-5-free"]).toEqual({ context: 524_288, output: 131_072 })
+      expect(entry.modelLimits["kilo-auto/free"]).toEqual({ context: 256_000, output: 32_768 })
 
       writeFileSync(
         file,
@@ -728,12 +789,160 @@ describe("writePreset", () => {
         models: Object.fromEntries(
           (entry.models ?? []).map((model) => [
             model,
-            { name: model, package: "aisdk:@ai-sdk/openai-compatible" },
+            {
+              name: model,
+              package: "aisdk:@ai-sdk/openai-compatible",
+              limit: entry.modelLimits?.[model],
+            },
           ]),
         ),
       })
+      for (const model of entry.models ?? []) {
+        expect(malbe.models[model].limit).toEqual(entry.modelLimits?.[model])
+      }
+      expect(Object.keys(malbe.models)).toHaveLength(15)
       expect(JSON.stringify(malbe)).not.toMatch(/stale|authorization|x-api-key|api-key|apiKey|authToken|accessToken/i)
     } finally {
+      cleanup()
+    }
+  })
+})
+
+describe("mergeProviderModels", () => {
+  test("adds missing models and limits without overwriting custom models or limits", () => {
+    const { file, cleanup } = tempDir()
+
+    try {
+      writeFileSync(
+        file,
+        JSON.stringify(
+          {
+            theme: "dark",
+            provider: {
+              "malbe-free": {
+                name: "Malbe Free (Kilo Gateway)",
+                options: { baseURL: "https://ai-gateway.kilo.ai/api/v1" },
+                models: {
+                  "kilo-auto/free": {
+                    name: "Kilo Auto custom",
+                    package: "aisdk:@ai-sdk/openai-compatible",
+                    limit: { context: 128_000, output: 16_000 },
+                    settings: { temperature: 0.2 },
+                  },
+                  "upstage/solar-mini-4-5-free": { name: "upstage/solar-mini-4-5-free" },
+                  "custom/local": { name: "custom/local", package: "aisdk:@ai-sdk/openai-compatible" },
+                },
+              },
+              other: { name: "Other" },
+            },
+          },
+          null,
+          2,
+        ) + "\n",
+        "utf8",
+      )
+
+      const updates = [
+        {
+          provider: "malbe-free",
+          models: ["kilo-auto/free", "upstage/solar-mini-4-5-free", "openrouter/free"],
+          modelLimits: {
+            "kilo-auto/free": { context: 256_000, output: 32_768 },
+            "upstage/solar-mini-4-5-free": { context: 524_288, output: 131_072 },
+            "openrouter/free": { context: 200_000, output: 32_000 },
+          },
+        },
+        {
+          provider: "missing-provider",
+          models: ["m1"],
+          modelLimits: { m1: { context: 1_000, output: 100 } },
+        },
+      ]
+
+      expect(mergeProviderModels(file, updates)).toEqual({ ok: true, path: file })
+
+      const config = JSON.parse(readFileSync(file, "utf8"))
+      const malbe = config.provider["malbe-free"]
+      expect(config.theme).toBe("dark")
+      expect(config.provider["missing-provider"]).toBeUndefined()
+      expect(malbe.models["kilo-auto/free"]).toEqual({
+        name: "Kilo Auto custom",
+        package: "aisdk:@ai-sdk/openai-compatible",
+        limit: { context: 128_000, output: 16_000 },
+        settings: { temperature: 0.2 },
+      })
+      expect(malbe.models["upstage/solar-mini-4-5-free"]).toEqual({
+        name: "upstage/solar-mini-4-5-free",
+        package: "aisdk:@ai-sdk/openai-compatible",
+        limit: { context: 524_288, output: 131_072 },
+      })
+      expect(malbe.models["openrouter/free"]).toEqual({
+        name: "openrouter/free",
+        package: "aisdk:@ai-sdk/openai-compatible",
+        limit: { context: 200_000, output: 32_000 },
+      })
+      expect(malbe.models["custom/local"]).toEqual({
+        name: "custom/local",
+        package: "aisdk:@ai-sdk/openai-compatible",
+      })
+
+      const before = readFileSync(file, "utf8")
+      expect(mergeProviderModels(file, updates)).toEqual({ ok: true, path: file })
+      expect(readFileSync(file, "utf8")).toBe(before)
+    } finally {
+      cleanup()
+    }
+  })
+
+  test("migrateStarterModels repairs an existing engine config in place", () => {
+    const { dir, cleanup } = tempDir()
+    const previous = process.env.XDG_CONFIG_HOME
+
+    try {
+      mkdirSync(path.join(dir, "opencode"), { recursive: true })
+      process.env.XDG_CONFIG_HOME = dir
+      const file = path.join(dir, "opencode/opencode.json")
+      writeFileSync(
+        file,
+        JSON.stringify(
+          {
+            provider: {
+              "malbe-free": {
+                name: "Malbe Free (Kilo Gateway)",
+                models: {
+                  "kilo-auto/free": { name: "kilo-auto/free", package: "aisdk:@ai-sdk/openai-compatible" },
+                },
+              },
+            },
+          },
+          null,
+          2,
+        ) + "\n",
+        "utf8",
+      )
+
+      const result = migrateStarterModels([
+        {
+          provider: "malbe-free",
+          models: ["kilo-auto/free", "upstage/solar-mini-4-5-free"],
+          modelLimits: {
+            "kilo-auto/free": { context: 256_000, output: 32_768 },
+            "upstage/solar-mini-4-5-free": { context: 524_288, output: 131_072 },
+          },
+        },
+      ])
+
+      expect(result).toEqual({ ok: true, path: file })
+      const models = JSON.parse(readFileSync(file, "utf8")).provider["malbe-free"].models
+      expect(models["kilo-auto/free"].limit).toEqual({ context: 256_000, output: 32_768 })
+      expect(models["upstage/solar-mini-4-5-free"]).toEqual({
+        name: "upstage/solar-mini-4-5-free",
+        package: "aisdk:@ai-sdk/openai-compatible",
+        limit: { context: 524_288, output: 131_072 },
+      })
+    } finally {
+      if (previous === undefined) delete process.env.XDG_CONFIG_HOME
+      else process.env.XDG_CONFIG_HOME = previous
       cleanup()
     }
   })

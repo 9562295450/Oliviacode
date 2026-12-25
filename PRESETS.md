@@ -66,7 +66,8 @@ OpenAI-compatible provider instead —
       "models": {
         "<model id>": {
           "name": "<model id>",
-          "package": "aisdk:@ai-sdk/openai-compatible"
+          "package": "aisdk:@ai-sdk/openai-compatible",
+          "limit": { "context": 524288, "output": 131072 }
         }
       }
     }
@@ -77,10 +78,14 @@ OpenAI-compatible provider instead —
 `npm` plus `options.baseURL` is the shape the engine reads; `package` and `settings.baseURL`
 are kept for the app's own older readers. At startup, existing custom-provider entries that
 still have only the old `package`/`settings` shape are migrated in place to add `npm` and
-`options.baseURL`.
+`options.baseURL`. Anonymous starter providers also get missing starter models and missing
+per-model limits merged into existing configs on startup; custom models, model settings, and
+explicit user limits are preserved.
 
 The model list is the entry's own data, typed by whoever wrote the entry; the app still invents
-nothing and calls nothing.
+nothing and calls nothing. When the entry also carries `modelLimits`, applying it writes each
+model's `limit` block so the engine uses the endpoint's context and output limits instead of
+falling back to its 200k/32k default.
 
 ### Anonymous entries
 
@@ -171,17 +176,21 @@ The document is either a bare array or an object with a `presets` array:
       "docsURL": "https://example.invalid/",
       "keyHint": "Optional line shown under the entry, e.g. which credential the endpoint expects",
       "anonymous": true,
-      "models": ["model-id-the-endpoint-serves"]
+      "models": ["model-id-the-endpoint-serves"],
+      "modelLimits": {
+        "model-id-the-endpoint-serves": { "context": 524288, "output": 131072 }
+      }
     }
   ]
 }
 ```
 
 Required: `id`, `label`, `description`, `provider`, `baseURL`. Optional: `docsURL`, `keyHint`,
-`anonymous`, `models`. `anonymous` is a boolean; when true the apply clears stale provider
+`anonymous`, `models`, `modelLimits`. `anonymous` is a boolean; when true the apply clears stale provider
 credentials and auth headers as described above. A non-empty `models` list is for a provider id
 the engine's catalogue does not know: applying that entry writes a custom provider (see above)
-instead of only a base URL. Everything else is ignored, which is why
+instead of only a base URL. `modelLimits` maps model ids to `{ "context", "output" }` token
+limits and is written onto matching model entries when present. Everything else is ignored, which is why
 [`community-presets.json`](./community-presets.json) can carry a `_readme` array for humans
 reading it on a gist.
 

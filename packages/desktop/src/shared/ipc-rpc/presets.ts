@@ -2,6 +2,17 @@ import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 
 /**
+ * Per-model token limits advertised by a provider endpoint. Written into a model's config
+ * `limit` so the engine does not fall back to its 200k context / 32k output default.
+ */
+export const ModelLimit = Schema.Struct({
+  context: Schema.Int,
+  output: Schema.Int,
+})
+
+export type ModelLimit = typeof ModelLimit.Type
+
+/**
  * A provider addon.
  *
  * An addon is inert data: it names a provider id the engine already knows from its own
@@ -28,6 +39,8 @@ export const Preset = Schema.Struct({
    * catalogue: applying the entry then writes a custom provider instead of a base URL.
    */
   models: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Optional context/output limits keyed by model id. */
+  modelLimits: Schema.optionalKey(Schema.Record(Schema.String, ModelLimit)),
 })
 
 export type Preset = typeof Preset.Type
@@ -45,6 +58,7 @@ export const Addon = Schema.Struct({
   keyHint: Schema.optionalKey(Schema.String),
   anonymous: Schema.optionalKey(Schema.Boolean),
   models: Schema.optionalKey(Schema.Array(Schema.String)),
+  modelLimits: Schema.optionalKey(Schema.Record(Schema.String, ModelLimit)),
   origin: AddonOrigin,
 })
 

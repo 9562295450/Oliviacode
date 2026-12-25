@@ -1,3 +1,7 @@
+## Oliviacode 2.3.8
+
+**Malbe Free model list and context limits fixed.** Builds before 2.3.8 could leave a saved `malbe-free` provider with only two model ids and no `limit` blocks, so only two models appeared and the engine fell back to 200,000 context / 32,000 output. The shipped Malbe Free template now carries all 15 Kilo Gateway free models with per-model context and output limits taken from the gateway catalog, and applying it writes each model's `limit`. Existing installs are repaired automatically on startup: missing starter models and missing limits are merged into the saved `malbe-free` provider without overwriting custom models, per-model settings, explicit limits, Kilo OAuth sign-in, or `kilo_pat_...` keys. Re-applying from an older cached add-on also merges the current shipped models and limits. Restart the app after updating.
+
 ## Oliviacode 2.3.7
 
 **Malbe Free 401 `INVALID_TOKEN` hotfix.** Builds before 2.3.7 could leave a stored engine credential for `malbe-free` with the literal key `public`. The engine overlaid that row onto the provider as `apiKey`, so requests reached Kilo Gateway as `Authorization: Bearer public` and returned 401. Existing installs are repaired automatically on startup: the app removes only the literal `public` placeholder credential and config auth for anonymous add-ons, keeping any Kilo OAuth sign-in or `kilo_pat_...` key you connected. Pressing **Add Malbe Free** again also clears the stored credential. The release workflow now bundles engine 2.6.7. Restart the app after updating.

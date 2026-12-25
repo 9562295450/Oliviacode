@@ -9,6 +9,7 @@ import { SidecarCredentials } from "../service/sidecar-credentials"
 import { SidecarRefresh } from "../service/sidecar-refresh"
 import {
   migrateAnonymousPlaceholderAuth,
+  migrateStarterModels,
   readJsonFile,
   resolveAnonymous,
   stripBom,
@@ -143,6 +144,21 @@ export function migrateAnonymousProviderAuth() {
   return migrateAnonymousPlaceholderAuth(anonymousProviderIDs())
 }
 
+/** Startup config repair for upgraded users: restore shipped starter models and their limits. */
+export function migrateAnonymousProviderModels() {
+  const updates = readStarter().flatMap((item) => {
+    if (item.anonymous !== true || !item.models?.length) return []
+    return [
+      {
+        provider: item.provider,
+        models: item.models,
+        ...(item.modelLimits ? { modelLimits: item.modelLimits } : {}),
+      },
+    ]
+  })
+  return migrateStarterModels(updates)
+}
+
 /** Startup engine cleanup: delete literal `public` stored credentials for anonymous providers. */
 export function purgeStaleAnonymousCredentials(endpoint: CredentialPurgeEndpoint) {
   return purgePlaceholderCredentials({ endpoint, integrationIDs: anonymousProviderIDs() })
@@ -210,16 +226,34 @@ function sidecarEndpoint() {
 async function apply(id: string) {
   const installed = list()
   const starter = readStarter()
-  const addon = installed.find((item) => item.id === id) ?? starter.find((item) => item.id === id)
+  const starterEntry = starter.find((item) => item.id === id)
+  const addon = installed.find((item) => item.id === id) ?? starterEntry
   const candidates = configCandidates()
   const target = candidates.find((file) => existsSync(file)) ?? candidates[0]!
 
   if (!addon) return { ok: false as const, path: target, error: `Unknown addon: ${id}` }
 
   // Cached copies of a starter written by an older build do not carry fields added since,
-  // such as `anonymous`. The shipped starter with the same id is the fallback for those.
+  // such as `anonymous` or per-model limits. The shipped starter with the same id is the
+  // fallback for those.
   const anonymous = resolveAnonymous(addon, starter)
-  const written = writePreset(target, { ...addon, anonymous })
+  // A cached copy of a shipped starter can lag the shipped model list and limits. Union its
+  // models with the current starter and layer cached limits over starter limits.
+  const starterDefaults = addon.origin === "community" ? starterEntry : undefined
+  const models = starterDefaults?.models
+    ? [...new Set([...(starterDefaults.models ?? []), ...(addon.models ?? [])])]
+    : (addon.models ?? starterEntry?.models)
+  const fallbackLimits = addon.origin === "community" ? starterEntry?.modelLimits : undefined
+  const modelLimits =
+    fallbackLimits || addon.modelLimits
+      ? { ...(fallbackLimits ?? {}), ...(addon.modelLimits ?? {}) }
+      : undefined
+  const written = writePreset(target, {
+    ...addon,
+    anonymous,
+    ...(models ? { models } : {}),
+    ...(modelLimits ? { modelLimits } : {}),
+  })
 
   if (!written.ok) return { ok: false as const, path: written.path, error: written.error }
 
@@ -276,6 +310,7 @@ function strip(entry: Stored): PresetEntry {
     ...(entry.keyHint ? { keyHint: entry.keyHint } : {}),
     ...(entry.anonymous !== undefined ? { anonymous: entry.anonymous } : {}),
     ...(entry.models ? { models: entry.models } : {}),
+    ...(entry.modelLimits ? { modelLimits: entry.modelLimits } : {}),
   }
 }
 
