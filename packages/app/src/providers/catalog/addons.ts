@@ -1,5 +1,6 @@
 import { createResource, createSignal } from "solid-js"
-import { usePlatform } from "@/runtime/platform/platform"
+import { usePlatform, type PresetPlatform } from "@/runtime/platform/platform"
+import { anonymousProviderIDs } from "./anonymous"
 
 /**
  * Providers the user has explicitly brought in.
@@ -15,6 +16,27 @@ const [revision, setRevision] = createSignal(0)
 
 /** Call after an add-on is applied or removed so every consumer re-reads the list. */
 export const refreshProviderAddons = () => setRevision((value) => value + 1)
+
+const EMPTY = new Set<string>()
+
+// Last resolved anonymous set, so a consumer mounting before its resource settles (or a dialog
+// controller reading it synchronously while a step loads) still sees the same answer.
+let anonymousSnapshot: ReadonlySet<string> = EMPTY
+
+export async function resolveAnonymousProviders(presets: PresetPlatform | undefined): Promise<Set<string>> {
+  if (!presets) {
+    anonymousSnapshot = EMPTY
+    return new Set()
+  }
+
+  const [installed, starter] = await Promise.all([
+    presets.list().catch(() => []),
+    presets.starter().catch(() => []),
+  ])
+  const ids = anonymousProviderIDs(installed, starter)
+  anonymousSnapshot = ids
+  return ids
+}
 
 export function useProviderAddons() {
   const platform = usePlatform()
@@ -33,4 +55,15 @@ export function useProviderAddons() {
   )
 
   return () => new Set(providers() ?? [])
+}
+
+export function useAnonymousProviders() {
+  const platform = usePlatform()
+
+  const [providers] = createResource(
+    () => revision(),
+    async () => resolveAnonymousProviders(platform.presets),
+  )
+
+  return () => providers() ?? anonymousSnapshot
 }

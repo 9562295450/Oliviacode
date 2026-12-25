@@ -8,6 +8,7 @@ import { useLanguage } from "@/runtime/i18n/language"
 import { usePlatform, type PresetInfo } from "@/runtime/platform/platform"
 import { ExternalLink } from "@/runtime/platform/external-link"
 import { refreshProviderAddons } from "@/providers/catalog/addons"
+import { resolveAnonymousPreset } from "@/providers/catalog/anonymous"
 
 /**
  * Add-ons dialog.
@@ -33,6 +34,7 @@ export function DialogCommunityAddons(props: { onApplied?: () => void }) {
   const [url, setUrl] = createSignal("")
   const [loading, setLoading] = createSignal(false)
   const [addons, setAddons] = createSignal<PresetInfo[]>()
+  const [starter, setStarter] = createSignal<PresetInfo[]>([])
   const [notice, setNotice] = createSignal<{ kind: "error" | "ok"; text: string }>()
   const [applying, setApplying] = createSignal<string>()
 
@@ -40,13 +42,14 @@ export function DialogCommunityAddons(props: { onApplied?: () => void }) {
   const loadKnown = async () => {
     if (!platform.presets) return
 
-    const [installed, starter] = await Promise.all([
+    const [installed, starterEntries] = await Promise.all([
       platform.presets.list().catch(() => []),
       platform.presets.starter().catch(() => []),
     ])
     const known = new Set(installed.map((entry) => entry.id))
 
-    setAddons([...installed, ...starter.filter((entry) => !known.has(entry.id))])
+    setStarter(starterEntries)
+    setAddons([...installed, ...starterEntries.filter((entry) => !known.has(entry.id))])
   }
 
   onMount(() => {
@@ -93,7 +96,14 @@ export function DialogCommunityAddons(props: { onApplied?: () => void }) {
         return
       }
 
-      setNotice({ kind: "ok", text: language.t("dialog.provider.addons.applied", { path: result.path }) })
+      const anonymous = resolveAnonymousPreset(addon, starter()) === true
+
+      setNotice({
+        kind: "ok",
+        text: anonymous
+          ? language.t("dialog.provider.addons.appliedFree", { label: addon.label })
+          : language.t("dialog.provider.addons.applied", { path: result.path }),
+      })
       refreshProviderAddons()
       await loadKnown()
       props.onApplied?.()
@@ -174,6 +184,11 @@ export function DialogCommunityAddons(props: { onApplied?: () => void }) {
                                   ? language.t("dialog.provider.addons.origin.starter")
                                   : language.t("dialog.provider.addons.origin.local")}
                             </span>
+                            <Show when={resolveAnonymousPreset(addon, starter()) === true}>
+                              <span class="shrink-0 rounded-sm border border-v2-border-border-base px-1 text-[10px] font-[530] uppercase leading-4 tracking-[0.04px] text-v2-state-fg-success">
+                                {language.t("dialog.provider.tag.free")}
+                              </span>
+                            </Show>
                           </span>
                           <span class="truncate text-[12px] leading-4 text-v2-text-text-muted">
                             {addon.description}

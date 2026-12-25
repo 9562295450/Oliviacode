@@ -35,6 +35,7 @@ import { BRAND } from "@/runtime/brand"
 import { authServerName, RemoteAuthNotice } from "./remote"
 import { providerAccounts } from "@/settings/providers/accounts"
 import { refreshProviderAddons } from "@/providers/catalog/addons"
+import { anonymousProviderIDs, resolveAnonymousPreset } from "@/providers/catalog/anonymous"
 import { AccountNameInput } from "@/settings/providers/account-name"
 import { IconButton } from "@opencode/ui/icon-button"
 import { Menu } from "@opencode/ui/menu"
@@ -114,6 +115,11 @@ export const DialogConnectProvider: Component<{
       return language.t(
         view().provider === "opencode-go" ? "provider.connect.console.titleGo" : "provider.connect.console.title",
       )
+
+    if (kind === "free")
+      return language.t("provider.connect.free.title", {
+        provider: consoleSelected() ? language.t("provider.connect.opencode.name") : name,
+      })
 
     if (kind === "anthropic-max") return language.t("provider.connect.title.anthropicProMax")
 
@@ -236,7 +242,11 @@ const CLAUDE_CODE_SETUP_URL = "https://code.claude.com/docs/en/setup"
 // The TUI's integration groups and order, with connected integrations pulled up into their own group first.
 const POPULAR = ["opencode", "opencode-go", "openai", "github-copilot", "anthropic", "google"]
 
-function ProviderPicker(props: { directory?: string; onSelect: (provider: string) => void; onPrepare?: () => void }) {
+function ProviderPicker(props: {
+  directory?: string
+  onSelect: (provider: string, anonymous?: boolean) => void
+  onPrepare?: () => void
+}) {
   const integrations = useIntegrations(() => props.directory)
   const language = useLanguage()
   const platform = usePlatform()
@@ -246,6 +256,8 @@ function ProviderPicker(props: { directory?: string; onSelect: (provider: string
   const [starter, setStarter] = createSignal<PresetInfo[]>([])
   const [presetNotice, setPresetNotice] = createSignal<string>()
   const [applying, setApplying] = createSignal<string>()
+
+  const anonymousIDs = createMemo(() => anonymousProviderIDs(presets(), starter()))
 
   // Entries come from the user-editable file beside the app, so the web build simply has none.
   const loadPresets = () =>
@@ -272,6 +284,7 @@ function ProviderPicker(props: { directory?: string; onSelect: (provider: string
       <DialogCommunityAddons
         onApplied={() => {
           void loadPresets()
+          void loadStarter()
           void integrations.refresh()
         }}
       />
@@ -285,10 +298,13 @@ function ProviderPicker(props: { directory?: string; onSelect: (provider: string
 
     try {
       const result = await platform.presets.apply(preset.id)
+      const anonymous = result.ok && resolveAnonymousPreset(preset, starter()) === true
 
       setPresetNotice(
         result.ok
-          ? language.t("dialog.provider.addons.applied", { path: result.path })
+          ? anonymous
+            ? language.t("dialog.provider.addons.appliedFree", { label: preset.label })
+            : language.t("dialog.provider.addons.applied", { path: result.path })
           : language.t("dialog.provider.addons.failed", { error: result.error ?? "" }),
       )
 
@@ -296,6 +312,11 @@ function ProviderPicker(props: { directory?: string; onSelect: (provider: string
       if (result.ok) {
         refreshProviderAddons()
         await integrations.refresh()
+
+        if (anonymous) {
+          props.onPrepare?.()
+          props.onSelect(preset.provider, true)
+        }
       }
     } catch (error) {
       setPresetNotice(language.t("dialog.provider.addons.failed", { error: String(error) }))
@@ -325,7 +346,7 @@ function ProviderPicker(props: { directory?: string; onSelect: (provider: string
       void loadStarter()
       await integrations.refresh()
       props.onPrepare?.()
-      props.onSelect(entry.provider)
+      props.onSelect(entry.provider, resolveAnonymousPreset(entry, starter()) === true)
     } catch (error) {
       setPresetNotice(language.t("dialog.provider.addons.failed", { error: String(error) }))
     } finally {
@@ -399,7 +420,7 @@ function ProviderPicker(props: { directory?: string; onSelect: (provider: string
 
   const connect = (provider: string) => {
     props.onPrepare?.()
-    props.onSelect(provider)
+    props.onSelect(provider, anonymousIDs().has(provider))
   }
 
   const move = (event: KeyboardEvent, direction: number) => {
@@ -491,6 +512,11 @@ function ProviderPicker(props: { directory?: string; onSelect: (provider: string
                               {language.t("dialog.provider.environmentOnly")}
                             </span>
                           </Show>
+                          <Show when={anonymousIDs().has(provider.id)}>
+                            <Badge data-slot="provider-free" class="shrink-0">
+                              {language.t("dialog.provider.tag.free")}
+                            </Badge>
+                          </Show>
                           <Show when={account()}>
                             {(label) => (
                               <Badge data-slot="provider-connected" class="min-w-0 shrink truncate">
@@ -550,6 +576,11 @@ function ProviderPicker(props: { directory?: string; onSelect: (provider: string
                     <span class="min-w-0 flex-1">
                       <span class="flex items-baseline gap-2">
                         <span class="font-medium">{entry.label}</span>
+                        <Show when={resolveAnonymousPreset(entry, starter()) === true}>
+                          <Badge data-slot="provider-free" class="shrink-0">
+                            {language.t("dialog.provider.tag.free")}
+                          </Badge>
+                        </Show>
                         <span class="truncate text-[11px] text-v2-text-text-muted">{entry.baseURL}</span>
                       </span>
                       <span class="block text-[11px] leading-4 text-v2-text-text-faint">{entry.description}</span>
@@ -592,6 +623,11 @@ function ProviderPicker(props: { directory?: string; onSelect: (provider: string
                   >
                     <span aria-hidden="true">⚡</span>
                     <span class="font-medium">{preset.label}</span>
+                    <Show when={resolveAnonymousPreset(preset, starter()) === true}>
+                      <Badge data-slot="provider-free" class="shrink-0">
+                        {language.t("dialog.provider.tag.free")}
+                      </Badge>
+                    </Show>
                     <span class="truncate text-[12px] text-v2-text-text-muted">{preset.baseURL}</span>
                   </button>
                 )}
@@ -612,6 +648,7 @@ function ProviderPicker(props: { directory?: string; onSelect: (provider: string
 }
 
 function ProviderSteps(props: { provider: string; controller: ProviderDialogController }) {
+  const dialog = useDialog()
   const language = useLanguage()
   const platform = usePlatform()
   const sdk = useServerSDK()
@@ -1503,6 +1540,54 @@ function ProviderSteps(props: { provider: string; controller: ProviderDialogCont
     )
   }
 
+  function FreeReadyView() {
+    const methods = () => connect().methods
+
+    return (
+      <div
+        data-component="provider-connect-free"
+        class="flex flex-col gap-5 px-3 pb-1 text-[13px] font-[440] leading-5 tracking-[-0.04px] text-v2-text-text-muted"
+      >
+        <div class="flex items-start gap-2">
+          <Icon name="circle-check" class="mt-0.5 shrink-0 text-v2-state-fg-success" />
+          <div class="flex min-w-0 flex-col gap-1">
+            <div class="font-[530] text-v2-text-text-base">{language.t("provider.connect.free.ready")}</div>
+            <div>{language.t("provider.connect.free.description", { provider: name() })}</div>
+          </div>
+        </div>
+        <Show when={methods().length > 0}>
+          <div class="flex flex-col gap-1.5" data-slot="provider-connect-optional">
+            <div class="flex flex-col gap-0.5">
+              <div class="font-[530] text-v2-text-text-base">{language.t("provider.connect.free.optional")}</div>
+              <div class="text-[12px] leading-4 text-v2-text-text-faint">
+                {language.t("provider.connect.free.optionalDescription")}
+              </div>
+            </div>
+            <div class="flex flex-col">
+              <For each={methods()}>
+                {(item, index) => (
+                  <button
+                    type="button"
+                    data-action="provider-connect-optional-method"
+                    class="flex h-9 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] leading-5 tracking-[-0.04px] hover:bg-v2-overlay-simple-overlay-hover focus-visible:bg-v2-overlay-simple-overlay-hover focus-visible:outline-none"
+                    onClick={() => props.controller.input({ type: "method.selected", index: index() })}
+                  >
+                    <span class="font-[530] text-v2-text-text-base">{methodLabel(item)}</span>
+                  </button>
+                )}
+              </For>
+            </div>
+          </div>
+        </Show>
+        <div class="flex items-center">
+          <Button variant="contrast" data-action="provider-connect-free-done" onClick={() => dialog.close()}>
+            {language.t("provider.connect.free.done")}
+          </Button>
+        </div>
+      </div>
+    )
+  }
+
   const kind = (value: ProviderDialogBody["kind"]) => body().kind === value
 
   function narrow<K extends ProviderDialogBody["kind"]>(value: K) {
@@ -1528,6 +1613,9 @@ function ProviderSteps(props: { provider: string; controller: ProviderDialogCont
           </div>
         </Show>
         <Switch>
+          <Match when={kind("free")}>
+            <FreeReadyView />
+          </Match>
           <Match when={narrow("no-models")}>{(current) => <ConsoleNoModels body={current()} />}</Match>
           <Match when={narrow("console-sign-in")}>
             {(current) => (

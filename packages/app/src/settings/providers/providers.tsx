@@ -9,7 +9,7 @@ import { showToast } from "@/shell/notifications/toast"
 import { popularProviders, useProviders } from "@/providers/catalog/providers"
 import { consoleProviderGroup } from "@/providers/catalog/console"
 import { useIntegrations } from "@/providers/catalog/integrations"
-import { refreshProviderAddons } from "@/providers/catalog/addons"
+import { refreshProviderAddons, useAnonymousProviders } from "@/providers/catalog/addons"
 import { createEffect, createMemo, createSignal, on, untrack, type Component, For, type JSX, Show } from "solid-js"
 import { useLanguage } from "@/runtime/i18n/language"
 import { usePlatform } from "@/runtime/platform/platform"
@@ -61,6 +61,7 @@ export const SettingsProviders: Component<{
   const platform = usePlatform()
   const providers = useProviders(() => props.directory)
   const integrations = useIntegrations(() => props.directory)
+  const anonymousProviders = useAnonymousProviders()
   const providerConnect = useProviderConnectController()
   const accountActions = useProviderAccountActions(() => props.directory)
 
@@ -180,6 +181,8 @@ export const SettingsProviders: Component<{
 
     return integrations.list().find((entry) => entry.id === id)
   }
+
+  const isAnonymous = (item: ProviderItem) => anonymousProviders().has(item.integrationID ?? item.id)
 
   // The list stays as it was while the dialog connects, so a new sign-in that briefly drops the
   // Console workspace providers from the catalog can't flash rows behind the dialog.
@@ -338,7 +341,10 @@ export const SettingsProviders: Component<{
 
     if (current === "account") return language.t("settings.providers.tag.account")
 
-    if (current === "config") return language.t("settings.providers.tag.config")
+    if (current === "config")
+      return isAnonymous(item)
+        ? language.t("settings.providers.tag.free")
+        : language.t("settings.providers.tag.config")
 
     if (current === "custom") return language.t("settings.providers.tag.custom")
 
@@ -558,9 +564,29 @@ export const SettingsProviders: Component<{
                               <Show
                                 when={canDisconnect(item)}
                                 fallback={
-                                  <span class="settings-provider-env-hint">
-                                    {language.t("settings.providers.connected.environmentDescription")}
-                                  </span>
+                                  <Show
+                                    when={isAnonymous(item)}
+                                    fallback={
+                                      <Show when={source(item) === "env"}>
+                                        <span class="settings-provider-env-hint">
+                                          {language.t("settings.providers.connected.environmentDescription")}
+                                        </span>
+                                      </Show>
+                                    }
+                                  >
+                                    <div class="flex items-center gap-2">
+                                      <span class="settings-provider-env-hint">
+                                        {language.t("settings.providers.free.ready")}
+                                      </span>
+                                      <Button
+                                        size="normal"
+                                        variant="ghost-muted"
+                                        onClick={() => connect(item.id)}
+                                      >
+                                        {language.t("settings.providers.free.signIn")}
+                                      </Button>
+                                    </div>
+                                  </Show>
                                 }
                               >
                                 <Button size="normal" variant="ghost-muted" onClick={() => disconnect(item, item.name)}>

@@ -8,7 +8,7 @@ import { createEffect, createMemo, type Accessor } from "solid-js"
 import type { ProviderListResponse } from "@/runtime/server/types"
 import { useIntegrations } from "./integrations"
 import { popularProviders } from "./order"
-import { useProviderAddons } from "./addons"
+import { useAnonymousProviders, useProviderAddons } from "./addons"
 
 export { popularProviders } from "./order"
 
@@ -48,6 +48,7 @@ export function useProviders(directory: Accessor<string | undefined>) {
   const integrations = useIntegrations(directory)
 
   const addons = useProviderAddons()
+  const anonymousProviders = useAnonymousProviders()
 
   const providers = createMemo(() => {
     const ref = location()
@@ -144,7 +145,9 @@ export function useProviders(directory: Accessor<string | undefined>) {
     anyConnection: () => {
       if (!integrations.ready() || !ready()) return undefined
 
-      return credentialProviders().size > 0
+      const configured = configuredProviders()
+
+      return credentialProviders().size > 0 || [...configured].some((id) => anonymousProviders().has(id))
     },
     paid: () => {
       const connected = new Set(providers().connected)

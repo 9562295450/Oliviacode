@@ -2,6 +2,7 @@ import { useDialog } from "@opencode/ui/context/dialog"
 import { createEffect, createMemo, createSignal, on, onCleanup, untrack } from "solid-js"
 import { consoleCatalogLoaded, consoleProviderGroup } from "@/providers/catalog/console"
 import { createConsoleCatalogSettler } from "@/providers/catalog/console-settle"
+import { useAnonymousProviders, resolveAnonymousProviders } from "@/providers/catalog/addons"
 import { useIntegrations } from "@/providers/catalog/integrations"
 import { useProviders } from "@/providers/catalog/providers"
 import type { ModelSelection } from "@/providers/models/selection"
@@ -49,6 +50,7 @@ export function createProviderDialogController(options: {
   const location = options.directory ? { directory: options.directory } : undefined
   const providers = useProviders(directory)
   const integrations = useIntegrations(directory)
+  const anonymousProviders = useAnonymousProviders()
   const accountActions = useProviderAccountActions(directory)
   // Not createResource: the dialog is owned by whichever page opened it, so reading a pending
   // resource here would suspend that page's <Suspense> and blank the screen behind the dialog.
@@ -280,26 +282,32 @@ export function createProviderDialogController(options: {
       dispatch({ type: "connect.result", session: input.session, provider: integrationID, event, catalog })
 
     if (effect.type === "load") {
-      void serverSDK.api.integration
-        .get({ integrationID, location })
-        .then((response) => response.data)
-        .catch(() => undefined)
-        .then((integration) =>
-          result({
-            type: "integration.loaded",
-            attempt: effect.attempt,
-            // An integration the server could not describe can still take an API key; one it describes
-            // without interactive methods (environment only) has nothing to connect here.
-            catalog: {
-              integration,
-              methods: integration
-                ? connectMethods(integration)
-                : [{ type: "key", label: language.t("provider.connect.method.apiKey") }],
-            },
-            // The dialog machine decides from its step whether a lone method starts on its own.
-            manual: false,
-          }),
-        )
+      void (async () => {
+        // Resolve free-tier status before the catalog arrives, so a lone fallback method never
+        // auto-opens the API-key form for an anonymous provider.
+        const anonymous = await resolveAnonymousProviders(platform.presets).catch(() => new Set<string>())
+        dispatch({ type: "provider.anonymous", provider: integrationID, anonymous: anonymous.has(integrationID) })
+
+        const integration = await serverSDK.api.integration
+          .get({ integrationID, location })
+          .then((response) => response.data)
+          .catch(() => undefined)
+
+        result({
+          type: "integration.loaded",
+          attempt: effect.attempt,
+          // An integration the server could not describe can still take an API key; one it describes
+          // without interactive methods (environment only) has nothing to connect here.
+          catalog: {
+            integration,
+            methods: integration
+              ? connectMethods(integration)
+              : [{ type: "key", label: language.t("provider.connect.method.apiKey") }],
+          },
+          // The dialog machine decides from its step whether a lone method starts on its own.
+          manual: false,
+        })
+      })()
 
       return
     }
@@ -571,7 +579,13 @@ export function createProviderDialogController(options: {
   const initial = untrack(options.selected)
 
   if (initial)
-    dispatch({ type: "provider.selected", provider: initial, fromPicker: false, accounts: accountsOf(initial) })
+    dispatch({
+      type: "provider.selected",
+      provider: initial,
+      fromPicker: false,
+      accounts: accountsOf(initial),
+      anonymous: anonymousProviders().has(initial),
+    })
 
   createEffect(
     on(
@@ -580,11 +594,27 @@ export function createProviderDialogController(options: {
         if (selected === untrack(provider)) return
 
         if (!selected) return dispatch({ type: "provider.cleared" })
-        dispatch({ type: "provider.selected", provider: selected, fromPicker: false, accounts: accountsOf(selected) })
+        dispatch({
+          type: "provider.selected",
+          provider: selected,
+          fromPicker: false,
+          accounts: accountsOf(selected),
+          anonymous: anonymousProviders().has(selected),
+        })
       },
       { defer: true },
     ),
   )
+
+  // A free-tier flag that finishes resolving after the provider was already selected upgrades the
+  // open dialog in place; it never opens a credential prompt on its own.
+  createEffect(() => {
+    const id = provider()
+
+    if (!id || !anonymousProviders().has(id)) return
+
+    untrack(() => dispatch({ type: "provider.anonymous", provider: id, anonymous: true }))
+  })
 
   createEffect(() => {
     const id = provider()
@@ -619,8 +649,14 @@ export function createProviderDialogController(options: {
 
       return id ? serverAccounts(id).toSorted((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id)) : []
     },
-    select: (id: string) =>
-      dispatch({ type: "provider.selected", provider: id, fromPicker: true, accounts: accountsOf(id) }),
+    select: (id: string, anonymous?: boolean) =>
+      dispatch({
+        type: "provider.selected",
+        provider: id,
+        fromPicker: true,
+        accounts: accountsOf(id),
+        anonymous: anonymous ?? anonymousProviders().has(id),
+      }),
     input: (event: ProviderConnectEvent) => dispatch({ type: "connect.input", event }),
     rename: accountActions.rename,
     back: () => dispatch({ type: "back" }),

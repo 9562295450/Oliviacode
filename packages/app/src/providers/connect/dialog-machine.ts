@@ -89,6 +89,8 @@ export type ProviderDialogState =
   | (DialogMeta & {
       readonly status: "provider"
       readonly provider: string
+      /** Free tier: no credential is required, so the dialog opens on a ready state. */
+      readonly anonymous: boolean
       readonly accounts: ProviderAccounts
       readonly step: ProviderDialogStep
       /** The dialog is closing: the last step stays visible while it animates out, and input is ignored. */
@@ -110,7 +112,10 @@ export type ProviderDialogEvent =
       readonly provider: string
       readonly fromPicker: boolean
       readonly accounts: ProviderAccounts
+      readonly anonymous?: boolean
     }
+  /** Marks the current provider as an anonymous free-tier add-on (never downgrades). */
+  | { readonly type: "provider.anonymous"; readonly provider: string; readonly anonymous: boolean }
   | { readonly type: "provider.cleared" }
   /** User input for the sign-in of the current step. */
   | { readonly type: "connect.input"; readonly event: ProviderConnectEvent }
@@ -229,7 +234,12 @@ export function transitionProviderDialog(
   if (state.status === "provider" && state.closed) return unchanged(state)
 
   if (event.type === "provider.selected") {
-    if (state.status === "provider" && state.provider === event.provider) return unchanged(state)
+    if (state.status === "provider" && state.provider === event.provider) {
+      if (event.anonymous !== true || state.anonymous) return unchanged(state)
+
+      return unchanged({ ...state, anonymous: true })
+    }
+
     const session = state.session + 1
     const start = startProviderConnect()
 
@@ -239,6 +249,7 @@ export function transitionProviderDialog(
         status: "provider",
         session,
         provider: event.provider,
+        anonymous: event.anonymous === true,
         accounts: event.accounts,
         step: entry(event.provider, event.fromPicker, event.accounts, start.state),
         closed: false,
@@ -249,6 +260,13 @@ export function transitionProviderDialog(
         ...wrap(session, event.provider, start),
       ],
     }
+  }
+
+  if (event.type === "provider.anonymous") {
+    if (state.status !== "provider" || state.provider !== event.provider || !event.anonymous || state.anonymous)
+      return unchanged(state)
+
+    return unchanged({ ...state, anonymous: true })
   }
 
   if (state.status === "picker") return unchanged(state)
@@ -322,6 +340,12 @@ export function providerBackTarget(state: ProviderDialogState): ProviderBackTarg
 
   const view = selectProviderConnectView(step.connect)
 
+  if (state.anonymous) {
+    if (view.methodIndex !== undefined) return "methods"
+    if (step.returnTo === "accounts" && state.accounts.count > 0) return "accounts"
+    return picker
+  }
+
   if (
     step.returnTo === "accounts" &&
     state.accounts.count > 0 &&
@@ -338,7 +362,7 @@ export function providerBackTarget(state: ProviderDialogState): ProviderBackTarg
 /** Which dialog shell the step uses: the searchable list, the model choice, or a provider step. */
 export type ProviderDialogFrame = "picker" | "models" | "accounts" | "provider"
 
-export type ProviderDialogTitle = "connect" | "console-error" | "console-sign-in" | "anthropic-max"
+export type ProviderDialogTitle = "connect" | "console-error" | "console-sign-in" | "anthropic-max" | "free"
 
 export type ProviderDialogBody =
   | { readonly kind: "picker" }
@@ -352,6 +376,7 @@ export type ProviderDialogBody =
     }
   | { readonly kind: "claude"; readonly checking: boolean; readonly canCheck: boolean; readonly timedOut: boolean }
   | { readonly kind: "no-models"; readonly catalogPending: boolean; readonly refreshing: boolean }
+  | { readonly kind: "free" }
   | { readonly kind: "console-sign-in"; readonly copy: "idle" | "copied" | "failed" }
   | { readonly kind: ProviderConnectScreen }
 
@@ -379,6 +404,8 @@ export function selectProviderDialogView(state: ProviderDialogState) {
       if (isConsole && connect?.status === "failed") return "console-error"
 
       if (body.kind === "console-sign-in") return "console-sign-in"
+
+      if (body.kind === "free") return "free"
 
       if (provider?.provider === "anthropic" && connect?.method?.label?.toLowerCase().includes("max"))
         return "anthropic-max"
@@ -419,6 +446,11 @@ function selectBody(
   if (!connect) return { kind: "busy" }
 
   if (connect.status === "failed") return { kind: "failed" }
+
+  // A free-tier provider is usable with no credential. Before its methods arrive (and while
+  // choosing one) show the ready state instead of a sign-in screen; picking a method explicitly
+  // moves past this because the connect state then leaves loading/choosing.
+  if (state.anonymous && (connect.status === "loading" || connect.status === "choosing")) return { kind: "free" }
 
   if (step.kind === "claude") {
     const phase = step.phase.status
@@ -615,7 +647,8 @@ function account(
 
   const next: ProviderDialogStep = { kind: "connect", returnTo: "accounts", connect: step.connect }
 
-  if (methods.length > 1) return unchanged({ ...state, step: next })
+  // Anonymous providers keep the free ready state even with one method: signing in stays optional.
+  if (methods.length > 1 || state.anonymous) return unchanged({ ...state, step: next })
 
   return connectTransition(
     { ...state, step: next },
@@ -799,7 +832,7 @@ function connected(
   // wait for the user.
   const input =
     event.event.type === "integration.loaded"
-      ? { ...event.event, manual: step.kind === "accounts" || step.kind === "claude" }
+      ? { ...event.event, manual: step.kind === "accounts" || step.kind === "claude" || state.anonymous }
       : event.event
 
   return connectTransition(state, step, transitionProviderConnect(step.connect, input), event.catalog)

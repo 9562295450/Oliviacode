@@ -49,11 +49,12 @@ function replay(
   )
 }
 
-const selected = (provider: string, fromPicker: boolean, list = none): ProviderDialogEvent => ({
+const selected = (provider: string, fromPicker: boolean, list = none, anonymous?: boolean): ProviderDialogEvent => ({
   type: "provider.selected",
   provider,
   fromPicker,
   accounts: list,
+  ...(anonymous === undefined ? {} : { anonymous }),
 })
 
 function provider(state: ProviderDialogState) {
@@ -632,4 +633,90 @@ test("the Console sign-in link copy result belongs to its attempt", () => {
 
   const stale = replay([{ type: "link.copied", session, attemptID: "att_0", copied: false }], copied.state)
   expect(stale.state).toBe(copied.state)
+})
+
+test("an anonymous provider opens on the free ready state without a sign-in screen", () => {
+  const picked = replay([selected("malbe-free", true, none, true)])
+  expect(selectProviderDialogView(picked.state).body).toEqual({ kind: "free" })
+  expect(selectProviderDialogView(picked.state).title).toBe("free")
+
+  // The methods arrive with a lone API-key fallback; the free state stays and nothing auto-starts.
+  const listed = replay([loaded(picked.state, [key])], picked.state)
+  expect(selectProviderDialogView(listed.state).body).toEqual({ kind: "free" })
+  expect(selectProviderDialogView(listed.state).title).toBe("free")
+  expect(types(listed.effects)).toEqual([])
+})
+
+test("Back from an optional sign-in method returns to the free state before the picker", () => {
+  const picked = replay([selected("malbe-free", true, none, true)])
+  const listed = replay([loaded(picked.state, [key])], picked.state)
+
+  const keyView = replay([{ type: "connect.input", event: { type: "method.selected", index: 0 } }], listed.state)
+  expect(selectProviderDialogView(keyView.state).body).toEqual({ kind: "key" })
+  expect(selectProviderDialogView(keyView.state).title).toBe("connect")
+
+  const back = replay([{ type: "back" }], keyView.state)
+  expect(selectProviderDialogView(back.state).body).toEqual({ kind: "free" })
+  expect(selectProviderDialogView(back.state).title).toBe("free")
+  expect(back.state.status).toBe("provider")
+
+  expect(replay([{ type: "back" }], back.state).state.status).toBe("picker")
+})
+
+test("an anonymous provider lists optional sign-in methods and starts one only when chosen", () => {
+  const picked = replay([selected("malbe-free", true, none, true)])
+  const listed = replay([loaded(picked.state, [oauth, key])], picked.state)
+  const view = selectProviderDialogView(listed.state)
+
+  expect(view.body).toEqual({ kind: "free" })
+  expect(view.connect?.methods).toEqual([oauth, key])
+  expect(types(listed.effects)).toEqual([])
+
+  const started = replay([{ type: "connect.input", event: { type: "method.selected", index: 0 } }], listed.state)
+  expect(types(started.effects)).toContain("connect.start")
+  expect(selectProviderDialogView(started.state).body).toEqual({ kind: "busy" })
+
+  const start = connectEffect(started.effects, "start")
+  const waiting = replay(
+    [
+      result(started.state, {
+        type: "oauth.started",
+        attempt: start.attempt,
+        authorization: authorization("att_1"),
+      }),
+    ],
+    started.state,
+  )
+
+  expect(selectProviderDialogView(waiting.state).body).toEqual({ kind: "browser" })
+  expect(selectProviderDialogView(waiting.state).title).toBe("connect")
+})
+
+test("a late anonymous flag prevents a lone method from auto-selecting", () => {
+  const picked = replay([selected("malbe-free", true)])
+  expect(selectProviderDialogView(picked.state).body).toEqual({ kind: "busy" })
+
+  const flagged = replay([{ type: "provider.anonymous", provider: "malbe-free", anonymous: true }], picked.state)
+  expect(selectProviderDialogView(flagged.state).body).toEqual({ kind: "free" })
+
+  const listed = replay([loaded(flagged.state, [key])], flagged.state)
+  expect(selectProviderDialogView(listed.state).body).toEqual({ kind: "free" })
+  expect(types(listed.effects)).toEqual([])
+})
+
+test("Add account on an anonymous provider keeps the free state for a lone method", () => {
+  const picked = replay([selected("malbe-free", true, accounts(1), true)])
+  const listed = replay([loaded(picked.state, [key])], picked.state)
+  expect(selectProviderDialogView(listed.state).body).toMatchObject({ kind: "accounts" })
+
+  const added = replay([{ type: "account.add" }], listed.state)
+  expect(types(added.effects)).toEqual([])
+  expect(selectProviderDialogView(added.state).body).toEqual({ kind: "free" })
+})
+
+test("a non-anonymous provider with a lone method still opens the key form", () => {
+  const picked = replay([selected("openai", true)])
+  const listed = replay([loaded(picked.state, [key])], picked.state)
+  expect(selectProviderDialogView(listed.state).body).toEqual({ kind: "key" })
+  expect(selectProviderDialogView(listed.state).title).toBe("connect")
 })
