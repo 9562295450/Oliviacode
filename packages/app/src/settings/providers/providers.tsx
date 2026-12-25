@@ -205,7 +205,7 @@ export const SettingsProviders: Component<{
       showToast({
         variant: "error",
         title: language.t("settings.providers.malbe.failed"),
-        description: result.error ?? language.t("settings.providers.malbe.added.description"),
+        description: result.error ?? language.t("settings.providers.malbe.failed.description"),
       })
       return
     }
@@ -216,6 +216,29 @@ export const SettingsProviders: Component<{
       variant: "success",
       title: language.t("settings.providers.malbe.added.title"),
       description: language.t("settings.providers.malbe.added.description"),
+    })
+  }
+
+  const addGraft = async () => {
+    if (!platform.presets) return
+
+    const result = await platform.presets.apply("graft-local")
+
+    if (!result.ok) {
+      showToast({
+        variant: "error",
+        title: language.t("settings.providers.graft.failed"),
+        description: result.error ?? language.t("settings.providers.graft.added.description"),
+      })
+      return
+    }
+
+    refreshProviderAddons()
+    await accountActions.refresh().catch(() => undefined)
+    showToast({
+      variant: "success",
+      title: language.t("settings.providers.graft.added.title"),
+      description: language.t("settings.providers.graft.added.description"),
     })
   }
 
@@ -489,6 +512,9 @@ export const SettingsProviders: Component<{
           </div>
           <div class="settings-tab-header-actions">
             <Show when={platform.presets}>
+              <Button size="normal" variant="outline" onClick={() => void addGraft()}>
+                {language.t("settings.providers.graft.add")}
+              </Button>
               <Button size="normal" variant="outline" onClick={() => void addMalbe()}>
                 {language.t("settings.providers.malbe.add")}
               </Button>

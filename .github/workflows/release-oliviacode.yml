@@ -37,7 +37,7 @@ jobs:
           OPENCODE_CHANNEL: prod
           # The bundled engine pin for this release line; bump with the engine pin in
           # packages/desktop/script/utils.ts (CLI_VERSION note) when it moves.
-          OLIVIACODE_CLI_VERSION: "2.3.0"
+          OLIVIACODE_CLI_VERSION: "2.6.7"
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           export OPENCODE_VERSION="$VERSION"

@@ -1,3 +1,7 @@
+## Oliviacode 2.3.7
+
+**Malbe Free 401 `INVALID_TOKEN` hotfix.** Builds before 2.3.7 could leave a stored engine credential for `malbe-free` with the literal key `public`. The engine overlaid that row onto the provider as `apiKey`, so requests reached Kilo Gateway as `Authorization: Bearer public` and returned 401. Existing installs are repaired automatically on startup: the app removes only the literal `public` placeholder credential and config auth for anonymous add-ons, keeping any Kilo OAuth sign-in or `kilo_pat_...` key you connected. Pressing **Add Malbe Free** again also clears the stored credential. The release workflow now bundles engine 2.6.7. Restart the app after updating.
+
 ## Oliviacode 2.3.6
 
 **Custom providers and the gateway are fixed at the engine boundary.** The app wrote custom providers with `package` + `settings.baseURL`, but engine 2.6.7 reads `npm` + `options.baseURL`, so those entries failed before the first request. New entries now write the engine shape, and the startup migration converts existing `package`/`settings` entries in place. Restart the app after updating. OpenAI-compatible presets, including Malbe Free, should route again.

@@ -19,6 +19,11 @@ export const Preset = Schema.Struct({
   /** Optional line shown next to the entry, for whatever credential the endpoint expects. */
   keyHint: Schema.optionalKey(Schema.String),
   /**
+   * Applies with no credential and clears any stale API-key fields or Authorization header an
+   * earlier attempt left on the provider, so the endpoint's anonymous tier is used.
+   */
+  anonymous: Schema.optionalKey(Schema.Boolean),
+  /**
    * Model ids the endpoint serves. Present only when the provider id is not in the engine's
    * catalogue: applying the entry then writes a custom provider instead of a base URL.
    */
@@ -38,6 +43,7 @@ export const Addon = Schema.Struct({
   baseURL: Schema.String,
   docsURL: Schema.optionalKey(Schema.String),
   keyHint: Schema.optionalKey(Schema.String),
+  anonymous: Schema.optionalKey(Schema.Boolean),
   models: Schema.optionalKey(Schema.Array(Schema.String)),
   origin: AddonOrigin,
 })

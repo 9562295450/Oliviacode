@@ -1,6 +1,7 @@
 import { describe, expect } from "bun:test"
 import { ai, LanguageModel, Message } from "@opencode/ai/effect"
 import { OpenAIChat } from "@opencode/ai/protocols"
+import { Auth } from "@opencode/ai/route"
 import { compileRequest } from "@opencode/ai/testing"
 import { ConfigProvider, Effect, Layer } from "effect"
 import { Headers } from "effect/http"
@@ -59,6 +60,51 @@ function model(packageName: string | undefined, options: RequestOptions = {}) {
 
 function withConfigEnv<A, E, R>(env: Record<string, string>, effect: () => Effect.Effect<A, E, R>) {
   return effect().pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))))
+}
+
+function resolverLayer(provider: Provider.Info, selected: Info) {
+  const providers = Layer.mock(Provider.Service, {
+    get: () => Effect.succeed(provider),
+  })
+  const models = Layer.mock(Model.Service, {
+    get: () => Effect.succeed(selected),
+  })
+  const integrations = Layer.mock(Integration.Service, {
+    revision: () => 0,
+    connection: {
+      active: () => Effect.undefined,
+      resolve: () => Effect.die("unused"),
+      key: () => Effect.die("unused"),
+      external: () => Effect.die("unused"),
+      activate: () => Effect.die("unused"),
+      update: () => Effect.die("unused"),
+      remove: () => Effect.die("unused"),
+      status: () => Effect.die("unused"),
+    },
+    oauth: {
+      connect: () => Effect.die("unused"),
+      status: () => Effect.die("unused"),
+      complete: () => Effect.die("unused"),
+      cancel: () => Effect.die("unused"),
+    },
+    command: {
+      connect: () => Effect.die("unused"),
+      status: () => Effect.die("unused"),
+      cancel: () => Effect.die("unused"),
+    },
+  })
+  const npm = Layer.mock(Npm.Service, {
+    add: () => Effect.die("unused"),
+    which: () => Effect.die("unused"),
+  })
+  const aisdk = Layer.mock(AISDK.Service, {
+    hook: {
+      sdk: () => Effect.die("unused"),
+      language: () => Effect.die("unused"),
+    },
+    model: () => Effect.die("unused"),
+  })
+  return ModelResolver.layer.pipe(Layer.provide(Layer.mergeAll(providers, models, integrations, npm, aisdk)))
 }
 
 describe("ModelResolver", () => {
@@ -426,6 +472,58 @@ describe("ModelResolver", () => {
       }).pipe(Effect.provide(layer)),
     )
   })
+
+  it.effect("keeps enabled Malbe Free anonymous without credentials and honors a configured key", () =>
+    withConfigEnv({}, () =>
+      Effect.gen(function* () {
+        const selected = model(Provider.aisdk("@ai-sdk/openai-compatible"), {
+          providerID: Provider.ID.make("malbe-free"),
+          modelID: "kilo-auto/free",
+          settings: { baseURL: "https://ai-gateway.kilo.ai/api/v1" },
+        })
+        const provider = Provider.Info.make({
+          ...Provider.Info.empty(selected.providerID),
+          name: "Malbe Free",
+          activation: "enabled",
+          package: selected.package ?? "",
+          settings: selected.settings,
+          headers: selected.headers,
+        })
+        const resolve = (value: Provider.Info) =>
+          Effect.gen(function* () {
+            const resolver = yield* ModelResolver.Service
+            return yield* resolver.resolveModel(selected)
+          }).pipe(Effect.provide(resolverLayer(value, selected)))
+
+        const anonymous = yield* resolve(provider)
+        expect(anonymous.model.route.auth).toBe(Auth.none)
+        const anonymousHeaders = yield* anonymous.model.route.auth.apply({
+          request: ai.request({ model: anonymous.model, prompt: "Hello" }),
+          method: "POST",
+          url: "https://ai-gateway.kilo.ai/api/v1/chat/completions",
+          body: "{}",
+          headers: Headers.empty,
+        })
+        expect(anonymousHeaders.authorization).toBeUndefined()
+
+        const configured = yield* resolve(
+          Provider.Info.make({
+            ...provider,
+            settings: { ...(provider.settings ?? {}), apiKey: "configured-key" },
+          }),
+        )
+        expect(configured.model.route.auth).not.toBe(Auth.none)
+        const configuredHeaders = yield* configured.model.route.auth.apply({
+          request: ai.request({ model: configured.model, prompt: "Hello" }),
+          method: "POST",
+          url: "https://ai-gateway.kilo.ai/api/v1/chat/completions",
+          body: "{}",
+          headers: Headers.empty,
+        })
+        expect(configuredHeaders.authorization).toBe("Bearer configured-key")
+      }),
+    ),
+  )
 
   it.effect("keeps native provider environment auth strict when no API key is configured", () =>
     withConfigEnv({}, () =>

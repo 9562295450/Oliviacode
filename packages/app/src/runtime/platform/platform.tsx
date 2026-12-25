@@ -154,6 +154,8 @@ export type PresetInfo = {
   baseURL: string
   docsURL?: string
   keyHint?: string
+  /** Applies with no credential and clears stale auth fields left by an earlier attempt. */
+  anonymous?: boolean
   /** Model ids the endpoint serves; present only on entries applied as a custom provider. */
   models?: string[]
   origin?: "local" | "starter" | "community"

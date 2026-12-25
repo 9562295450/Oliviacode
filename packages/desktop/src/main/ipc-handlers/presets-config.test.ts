@@ -3,8 +3,11 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import path from "node:path"
 import {
+  migrateAnonymousPlaceholderAuth,
   migrateEngineConfig,
   migrateProviderPackages,
+  resolveAnonymous,
+  stripAnonymousPlaceholderAuth,
   stripBom,
   writeCustomProvider,
   writePreset,
@@ -91,6 +94,46 @@ describe("migrateProviderPackages", () => {
   })
 })
 
+test("writes the graft-local starter as a custom OpenAI-compatible provider", () => {
+  const { file, cleanup } = tempDir()
+
+  try {
+    const presets = JSON.parse(
+      readFileSync(path.resolve(import.meta.dir, "../../../../../community-presets.json"), "utf8"),
+    ) as { presets: Array<{ id: string } & Record<string, unknown>> }
+    const entry = presets.presets.find((item) => item.id === "graft-local")
+    expect(entry).toBeDefined()
+    expect(writePreset(file, entry as never)).toEqual({ ok: true, path: file })
+
+    const config = JSON.parse(readFileSync(file, "utf8"))
+    expect(config.provider["graft-local"].options.baseURL).toBe("http://127.0.0.1:8787/v1")
+    expect(Object.keys(config.provider["graft-local"].models)).toEqual([
+      "blue/DeepSeek-V4.1-Flash",
+      "caetydid/gemma-4-31b-g32",
+    ])
+  } finally {
+    cleanup()
+  }
+})
+
+test("ships a graft-local starter in presets.json", () => {
+  const { file, cleanup } = tempDir()
+
+  try {
+    const presets = JSON.parse(readFileSync(path.resolve(import.meta.dir, "../../../../../presets.json"), "utf8")) as {
+      presets: Array<{ id: string } & Record<string, unknown>>
+    }
+    const entry = presets.presets.find((item) => item.id === "graft-local")
+    expect(entry).toBeDefined()
+    expect(writePreset(file, entry as never)).toEqual({ ok: true, path: file })
+
+    const config = JSON.parse(readFileSync(file, "utf8"))
+    expect(config.provider["graft-local"].options.baseURL).toBe("http://127.0.0.1:8787/v1")
+  } finally {
+    cleanup()
+  }
+})
+
 test("migrates the engine jsonc config the app prefers", () => {
     const { dir, cleanup } = tempDir()
     const previous = process.env.XDG_CONFIG_HOME
@@ -130,6 +173,133 @@ test("migrates the engine jsonc config the app prefers", () => {
       cleanup()
     }
   })
+describe("stripAnonymousPlaceholderAuth", () => {
+  test("removes literal public placeholders from anonymous providers and keeps real credentials", () => {
+    const { file, cleanup } = tempDir()
+
+    try {
+      writeFileSync(
+        file,
+        JSON.stringify(
+          {
+            provider: {
+              "malbe-free": {
+                name: "Malbe Free",
+                apiKey: "public",
+                headers: {
+                  Authorization: "Bearer public",
+                  "x-api-key": "public",
+                  "X-Keep": "yes",
+                },
+                options: {
+                  baseURL: "https://ai-gateway.kilo.ai/api/v1",
+                  apiKey: "public",
+                  authToken: "public",
+                  timeout: 300000,
+                  headers: { "api-key": "public", "x-opt": "yes" },
+                },
+                settings: { apiKey: "public" },
+                models: {
+                  "kilo-auto/free": {
+                    name: "kilo-auto/free",
+                    apiKey: "public",
+                    options: { apiKey: "public", topP: 0.9 },
+                    settings: { authToken: "public" },
+                    headers: { Authorization: "Bearer public", "x-model": "yes" },
+                  },
+                },
+              },
+              "real-key-provider": {
+                apiKey: "public",
+                options: { apiKey: "public" },
+              },
+            },
+          },
+          null,
+          2,
+        ) + "\n",
+      )
+
+      expect(stripAnonymousPlaceholderAuth(file, ["malbe-free"])).toEqual({ ok: true, path: file })
+
+      const config = JSON.parse(readFileSync(file, "utf8"))
+      expect(config.provider["malbe-free"]).toEqual({
+        name: "Malbe Free",
+        headers: { "X-Keep": "yes" },
+        options: {
+          baseURL: "https://ai-gateway.kilo.ai/api/v1",
+          timeout: 300000,
+          headers: { "x-opt": "yes" },
+        },
+        settings: {},
+        models: {
+          "kilo-auto/free": {
+            name: "kilo-auto/free",
+            options: { topP: 0.9 },
+            settings: {},
+            headers: { "x-model": "yes" },
+          },
+        },
+      })
+      expect(config.provider["real-key-provider"]).toEqual({
+        apiKey: "public",
+        options: { apiKey: "public" },
+      })
+    } finally {
+      cleanup()
+    }
+  })
+
+  test("keeps a real Kilo PAT key and OAuth-derived header untouched", () => {
+    const { file, cleanup } = tempDir()
+
+    try {
+      writeFileSync(
+        file,
+        JSON.stringify({
+          provider: {
+            "malbe-free": {
+              options: { apiKey: "kilo_pat_real" },
+              headers: { authorization: "Bearer eyJhbGciOiJSUzI1NiJ9.real" },
+            },
+          },
+        }),
+      )
+      const before = readFileSync(file, "utf8")
+      expect(stripAnonymousPlaceholderAuth(file, ["malbe-free"])).toEqual({ ok: true, path: file })
+      expect(readFileSync(file, "utf8")).toBe(before)
+    } finally {
+      cleanup()
+    }
+  })
+
+  test("migrates both config filenames and heals a BOM", () => {
+    const { dir, cleanup } = tempDir()
+    const previous = process.env.XDG_CONFIG_HOME
+
+    try {
+      mkdirSync(path.join(dir, "opencode"), { recursive: true })
+      process.env.XDG_CONFIG_HOME = dir
+      const file = path.join(dir, "opencode/opencode.jsonc")
+      writeFileSync(
+        file,
+        BOM + JSON.stringify({ provider: { "malbe-free": { options: { apiKey: "public", baseURL: "x" } } } }),
+        "utf8",
+      )
+
+      expect(migrateAnonymousPlaceholderAuth(["malbe-free"])).toEqual({ ok: true, path: file })
+
+      const text = readFileSync(file, "utf8")
+      expect(text.charCodeAt(0)).not.toBe(0xfeff)
+      expect(JSON.parse(text).provider["malbe-free"]).toEqual({ options: { baseURL: "x" } })
+    } finally {
+      if (previous === undefined) delete process.env.XDG_CONFIG_HOME
+      else process.env.XDG_CONFIG_HOME = previous
+      cleanup()
+    }
+  })
+})
+
 describe("writeProviderBaseURL", () => {
   test("writes through a UTF-8 BOM and heals the file", () => {
     const { file, cleanup } = tempDir()
@@ -233,6 +403,133 @@ describe("writeProviderBaseURL", () => {
 
       const options = JSON.parse(readFileSync(file, "utf8")).provider.zen.options
       expect(options).toEqual({ apiKey: "anything", timeout: 300000, baseURL: "http://127.0.0.1:8787/v1" })
+    } finally {
+      cleanup()
+    }
+  })
+
+  test("anonymous apply clears stale credentials and headers while keeping other settings", () => {
+    const { file, cleanup } = tempDir()
+
+    try {
+      writeFileSync(
+        file,
+        JSON.stringify(
+          {
+            theme: "dark",
+            provider: {
+              "malbe-free": {
+                name: "Malbe Free (old)",
+                apiKey: "stale-top-key",
+                authToken: "stale-top-auth",
+                accessToken: "stale-top-access",
+                headers: {
+                  Authorization: "Bearer stale-top-bearer",
+                  "x-api-key": "stale-top-x-key",
+                  "api-key": "stale-top-api-key",
+                  "X-Keep": "yes-top",
+                },
+                options: {
+                  baseURL: "https://old.example/v1",
+                  apiKey: "stale-options-key",
+                  authToken: "stale-options-auth",
+                  accessToken: "stale-options-access",
+                  timeout: 300000,
+                  headers: {
+                    authorization: "Bearer stale-options-bearer",
+                    "x-api-key": "stale-options-x-key",
+                    "x-opt": "yes-option",
+                  },
+                },
+                settings: {
+                  apiKey: "stale-settings-key",
+                  authToken: "stale-settings-auth",
+                  accessToken: "stale-settings-access",
+                },
+                models: {
+                  "kilo-auto/free": {
+                    name: "Kilo Auto",
+                    apiKey: "stale-model-key",
+                    authToken: "stale-model-auth",
+                    accessToken: "stale-model-access",
+                    headers: {
+                      Authorization: "Bearer stale-model-bearer",
+                      "api-key": "stale-model-api-key",
+                      "x-model": "yes-model",
+                    },
+                    options: { apiKey: "stale-model-options-key", topP: 0.9 },
+                    settings: { apiKey: "stale-model-settings-key", temperature: 0.2 },
+                  },
+                },
+              },
+              neighbour: { options: { apiKey: "keep-neighbour-key" } },
+            },
+          },
+          null,
+          2,
+        ),
+        "utf8",
+      )
+
+      expect(
+        writeProviderBaseURL(file, "malbe-free", "https://ai-gateway.kilo.ai/api/v1", { anonymous: true }),
+      ).toEqual({ ok: true, path: file })
+
+      const config = JSON.parse(readFileSync(file, "utf8"))
+      const malbe = config.provider["malbe-free"]
+
+      expect(config.theme).toBe("dark")
+      expect(config.provider.neighbour).toEqual({ options: { apiKey: "keep-neighbour-key" } })
+      expect(malbe).toEqual({
+        name: "Malbe Free (old)",
+        headers: { "X-Keep": "yes-top" },
+        options: {
+          baseURL: "https://ai-gateway.kilo.ai/api/v1",
+          timeout: 300000,
+          headers: { "x-opt": "yes-option" },
+        },
+        models: {
+          "kilo-auto/free": {
+            name: "Kilo Auto",
+            headers: { "x-model": "yes-model" },
+            options: { topP: 0.9 },
+            settings: { temperature: 0.2 },
+          },
+        },
+      })
+      expect(JSON.stringify(malbe)).not.toMatch(/stale|authorization|x-api-key|api-key|apiKey|authToken|accessToken/i)
+    } finally {
+      cleanup()
+    }
+  })
+
+  test("anonymous false leaves stored credentials untouched", () => {
+    const { file, cleanup } = tempDir()
+
+    try {
+      writeFileSync(
+        file,
+        JSON.stringify({
+          provider: {
+            "malbe-free": {
+              apiKey: "stored-key",
+              headers: { Authorization: "Bearer stored" },
+              options: { baseURL: "https://old.example/v1", apiKey: "stored-options-key" },
+            },
+          },
+        }),
+        "utf8",
+      )
+
+      expect(
+        writeProviderBaseURL(file, "malbe-free", "https://ai-gateway.kilo.ai/api/v1", { anonymous: false }),
+      ).toEqual({ ok: true, path: file })
+
+      expect(JSON.parse(readFileSync(file, "utf8")).provider["malbe-free"]).toEqual({
+        apiKey: "stored-key",
+        headers: { Authorization: "Bearer stored" },
+        options: { baseURL: "https://ai-gateway.kilo.ai/api/v1", apiKey: "stored-options-key" },
+      })
     } finally {
       cleanup()
     }
@@ -368,6 +665,89 @@ describe("writePreset", () => {
     } finally {
       cleanup()
     }
+  })
+
+  test("ships Malbe Free as an anonymous entry that clears stale credentials on apply", () => {
+    const { file, cleanup } = tempDir()
+
+    try {
+      const presets = JSON.parse(
+        readFileSync(path.resolve(import.meta.dir, "../../../../../community-presets.json"), "utf8"),
+      ) as {
+        presets: Array<
+          { id: string; label: string; models?: readonly string[]; anonymous?: boolean } & Record<string, unknown>
+        >
+      }
+      const entry = presets.presets.find((item) => item.id === "malbe-free")
+      expect(entry?.anonymous).toBe(true)
+      if (!entry) throw new Error("malbe-free entry missing")
+
+      writeFileSync(
+        file,
+        JSON.stringify({
+          provider: {
+            "malbe-free": {
+              name: "Malbe Free (old)",
+              apiKey: "stale-top-key",
+              headers: { Authorization: "Bearer stale-top-bearer", "x-trace": "keep-top" },
+              options: {
+                baseURL: "https://old.example/v1",
+                apiKey: "stale-options-key",
+                timeout: 300000,
+                headers: { "x-api-key": "stale-options-x-key", "x-opt": "keep-option" },
+              },
+              settings: { apiKey: "stale-settings-key" },
+              models: {
+                "old/stale": {
+                  name: "Old stale",
+                  apiKey: "stale-model-key",
+                  headers: { Authorization: "Bearer stale-model-bearer" },
+                },
+              },
+            },
+          },
+        }),
+        "utf8",
+      )
+
+      expect(writePreset(file, entry as never)).toEqual({ ok: true, path: file })
+
+      const config = JSON.parse(readFileSync(file, "utf8"))
+      const malbe = config.provider["malbe-free"]
+      expect(malbe).toEqual({
+        name: entry.label,
+        npm: "@ai-sdk/openai-compatible",
+        package: "aisdk:@ai-sdk/openai-compatible",
+        headers: { "x-trace": "keep-top" },
+        options: {
+          baseURL: "https://ai-gateway.kilo.ai/api/v1",
+          timeout: 300000,
+          headers: { "x-opt": "keep-option" },
+        },
+        settings: { baseURL: "https://ai-gateway.kilo.ai/api/v1" },
+        models: Object.fromEntries(
+          (entry.models ?? []).map((model) => [
+            model,
+            { name: model, package: "aisdk:@ai-sdk/openai-compatible" },
+          ]),
+        ),
+      })
+      expect(JSON.stringify(malbe)).not.toMatch(/stale|authorization|x-api-key|api-key|apiKey|authToken|accessToken/i)
+    } finally {
+      cleanup()
+    }
+  })
+})
+
+describe("resolveAnonymous", () => {
+  test("prefers an explicit flag and falls back to the shipped starter for cached community entries", () => {
+    const starter = [{ id: "malbe-free", anonymous: true }, { id: "graft-local" }]
+
+    expect(resolveAnonymous({ id: "malbe-free", origin: "community" }, starter)).toBe(true)
+    expect(resolveAnonymous({ id: "malbe-free", origin: "community", anonymous: false }, starter)).toBe(false)
+    expect(resolveAnonymous({ id: "malbe-free", origin: "local" }, starter)).toBeUndefined()
+    expect(resolveAnonymous({ id: "graft-local", origin: "community" }, starter)).toBeUndefined()
+    expect(resolveAnonymous({ id: "unknown", origin: "community" }, starter)).toBeUndefined()
   })
 })
 

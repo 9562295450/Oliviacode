@@ -393,7 +393,8 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
     const defaultModel = () => {
       const malbe = providers.all().get("malbe-free")
       if (malbe) {
-        const first = Object.values(malbe.models)[0]
+        // `kilo-auto/free` is the gateway's auto-routed free model; the list order is not a preference.
+        const first = malbe.models["kilo-auto/free"] ?? Object.values(malbe.models)[0]
         if (first) {
           const model = { providerID: malbe.id, modelID: first.id }
           if (validModel(model)) return model

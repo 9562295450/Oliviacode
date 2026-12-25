@@ -3,6 +3,7 @@ import type { Endpoint } from "@opencode/client/service"
 import { Context, Effect, FileSystem, Layer, Option, Path, Schema } from "effect"
 import { SidecarChanged } from "../../shared/ipc-rpc/events"
 import { APP_ID, CHANNEL } from "../constants"
+import { purgeStaleAnonymousCredentials } from "../ipc-handlers/presets"
 import { emitIpcEvent } from "../ipc-events"
 import { getMainWindows } from "../windows"
 import { BackgroundServiceMachine } from "./background-service-machine"
@@ -82,9 +83,34 @@ const probe = Effect.fn("BackgroundService.probe")(function* () {
 
   if (!service) return undefined
   const setup = yield* prepare("initial")
+  const credentials = (yield* adopt(setup, service, true)).credentials
 
-  return (yield* adopt(setup, service, true)).credentials
+  yield* cleanupStaleAnonymousCredentials(credentials)
+  return credentials
 })
+
+/**
+ * Upgraded installs can still hold a legacy literal `public` credential for an anonymous
+ * add-on. Clear it whenever the engine connection settles, before the renderer starts using it,
+ * so the 401 stops without the user re-adding the provider. Never touches OAuth or real keys.
+ */
+const cleanupStaleAnonymousCredentials = (credentials: SidecarCredentials.Data) =>
+  Effect.gen(function* () {
+    const authorization = SidecarCredentials.authorization(credentials, credentials.url)
+    if (!authorization) return
+
+    const result = yield* Effect.tryPromise({
+      try: () => purgeStaleAnonymousCredentials({ url: credentials.url, authorization }),
+      catch: (error) => (error instanceof Error ? error.message : String(error)),
+    }).pipe(Effect.catch((error) => Effect.succeed({ ok: false as const, error })))
+
+    if (!result.ok) {
+      yield* Effect.logWarning("legacy anonymous provider credential cleanup failed", { error: result.error })
+      return
+    }
+    if (result.removed > 0)
+      yield* Effect.logInfo("cleared legacy anonymous provider credentials", { removed: result.removed })
+  })
 
 const ensure = Effect.fn("BackgroundService.ensure")(function* (mode: BackgroundServiceMachine.ConnectMode) {
   const runFork = Effect.runForkWith(yield* Effect.context<FileSystem.FileSystem | Path.Path>())
@@ -117,6 +143,8 @@ const ensure = Effect.fn("BackgroundService.ensure")(function* (mode: Background
   )
 
   const ready = yield* adopt(setup, service, false)
+
+  yield* cleanupStaleAnonymousCredentials(ready.credentials)
 
   // A downloaded engine becomes permanent only after the sidecar it started actually answered. A
   // launch that never reaches here leaves the record at `attempting`, and the next launch reverts.

@@ -34,7 +34,7 @@ env:
   # Fallback engine pin, used only when packages/cli/dist holds no build for the target. Every job
   # builds the engine from this commit first, so the released packages carry the same code as the
   # shell: a route or a schema that only exists in the shell would break on the bundled engine.
-  OLIVIACODE_CLI_VERSION: "2.2.6"
+  OLIVIACODE_CLI_VERSION: "2.6.7"
   # The shell's release feed: electron-updater reads it from resources/app-update.yml, which
   # pack.ts writes only when this names a repository.
   OLIVIACODE_UPDATE_REPO: "9562295450/Oliviacode"

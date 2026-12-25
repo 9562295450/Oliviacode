@@ -4,6 +4,7 @@ import { app } from "electron"
 import { Context, Effect, Layer } from "effect"
 import { DesktopLogging } from "../native/logging"
 import { migrateEngineConfig } from "../ipc-handlers/presets-config"
+import { migrateAnonymousProviderAuth } from "../ipc-handlers/presets"
 import { marks } from "./marks"
 import {
   isolateEngineEnvironment,
@@ -28,6 +29,12 @@ export const layer = Layer.effect(
     const migration = yield* Effect.try(() => migrateEngineConfig())
     if (!migration.ok)
       yield* Effect.logWarning("provider package migration skipped", { path: migration.path, error: migration.error })
+    const anonymousMigration = yield* Effect.try(() => migrateAnonymousProviderAuth())
+    if (!anonymousMigration.ok)
+      yield* Effect.logWarning("anonymous provider credential migration skipped", {
+        path: anonymousMigration.path,
+        error: anonymousMigration.error,
+      })
     // System certificates, the proxy and the net log serve later network work; the first window and
     // its IPC port do not wait for them.
     yield* Effect.forkScoped(

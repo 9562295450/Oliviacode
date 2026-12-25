@@ -1,6 +1,6 @@
 # Provider add-ons
 
-An add-on is inert JSON. It names a provider id that the engine's own catalogue already knows,
+An add-on is inert JSON. It names a provider id the engine's own catalogue already knows,
 plus a base URL to point that provider at — or, with a `models` list, a provider id the
 catalogue does not know yet, which applying defines as a custom provider. It never carries a
 credential, never authenticates anything, and is never required for the app to work.
@@ -10,22 +10,35 @@ add-ons, and every one is data the user controls:
 
 | Source | File / location | Ships with the app | Fetched |
 | --- | --- | --- | --- |
-| Local file | `presets.json` beside the binary | yes, empty | no |
-| Community template | `community-presets.json` beside the binary | yes, one convenience entry, inert until **Use** | no |
+| Local file | `presets.json` beside the binary | yes, one local starter | no |
+| Community template | `community-presets.json` beside the binary | yes, four convenience entries, inert until **Use** | no |
 | Installed add-ons | `community-addons.json` in the app's user data | no | no |
 | Community registry | any `http(s)` URL the user pastes | no | only on **Load** |
 
-The shipped template entry names the `opencode` provider id — one the engine's own catalogue
-already defines — and points it at that service's published gateway. It is community data bundled
-as a convenience, not a built-in provider: the picker shows it under **Community Templates** with
-the note *Community-provided. Use at your own risk.*, and the app never signs in or supplies a
-credential. Applying it writes the base URL, then the user types the key the endpoint accepts —
-`public` for the free tier.
+The shipped community templates are community data bundled as a convenience, not built-in
+providers. The picker shows them under **Community Templates** with the note *Community-provided.
+Use at your own risk.*, and the app never signs in or supplies a credential. Applying one writes
+the provider configuration; any sign-in or API key is optional and entered separately.
+
+- `malbe-free` — points a custom `malbe-free` provider at `https://ai-gateway.kilo.ai/api/v1`
+  with `kilo-auto/free` and the other free model ids. It is marked `"anonymous": true`: adding
+  it needs no account or key step, and any stale auth fields from an earlier attempt are cleared.
+  A Kilo account or `kilo_pat_...` key is optional for higher account limits.
+- `opencode` — points the engine's `opencode` provider at its published gateway. The key hint
+  notes the free-tier key for that service.
+- `graft-local` — points a custom local GRAFT gateway at `http://127.0.0.1:8787/v1`.
+- `demonroute` — points a custom provider at `https://api.demonroute.com/v1`.
+
+The local starter file carries its own `graft-local` entry. Entries from either file are inert
+until the user presses **Use**; a profile that never does has no provider and no endpoint from
+them.
 
 ## What applying an add-on does
 
-Exactly one write, merged into the engine config owned by this app —
-`<userData>/engine/config/opencode/opencode.json` on Windows, Linux, and macOS alike:
+Exactly one config write, merged into the engine config owned by this app —
+`<userData>/engine/config/opencode/opencode.json` on Windows, Linux, and macOS alike.
+
+A provider id the engine catalogue already knows gets its base URL merged into existing options:
 
 ```json
 {
@@ -37,28 +50,61 @@ Exactly one write, merged into the engine config owned by this app —
 }
 ```
 
-Nothing else is touched. No credential is read, stored, or transmitted. The app never signs in
-on your behalf, never calls the endpoint when an add-on is applied, and never invents a model
-list — the engine supplies models from its own catalogue.
-
-An entry carrying a `models` list is the one exception to the shape above: its provider id is
-not in the engine's catalogue, so applying it writes a full custom provider instead —
+Other existing provider fields are left alone. An entry carrying a `models` list is the
+exception: its provider id is not in the engine's catalogue, so applying it writes a full custom
+OpenAI-compatible provider instead —
 
 ```json
 {
   "provider": {
     "<provider>": {
       "name": "<label from the add-on>",
+      "npm": "@ai-sdk/openai-compatible",
       "package": "aisdk:@ai-sdk/openai-compatible",
+      "options": { "baseURL": "<baseURL from the add-on>" },
       "settings": { "baseURL": "<baseURL from the add-on>" },
-      "models": { "<model id>": { "name": "<model id>" } }
+      "models": {
+        "<model id>": {
+          "name": "<model id>",
+          "package": "aisdk:@ai-sdk/openai-compatible"
+        }
+      }
     }
   }
 }
 ```
 
+`npm` plus `options.baseURL` is the shape the engine reads; `package` and `settings.baseURL`
+are kept for the app's own older readers. At startup, existing custom-provider entries that
+still have only the old `package`/`settings` shape are migrated in place to add `npm` and
+`options.baseURL`.
+
 The model list is the entry's own data, typed by whoever wrote the entry; the app still invents
 nothing and calls nothing.
+
+### Anonymous entries
+
+An entry may set `"anonymous": true`. Applying it clears credentials an earlier attempt may have
+left on that provider, so no `Authorization` header is sent and the endpoint's anonymous tier is
+used:
+
+- `apiKey`, `authToken`, and `accessToken` are removed from the provider entry, from its
+  `options` and `settings` overlays, and from each per-model entry.
+- `authorization`, `x-api-key`, and `api-key` are removed from headers on the provider entry,
+  its overlays, and every per-model entry.
+- Other options, settings, and headers are preserved. Empty header, option, and setting objects
+  are removed when nothing remains.
+- The base URL is still written as shown above, and per-model entries inside an anonymous
+  custom-provider apply are rebuilt from the add-on's `models` list.
+
+Non-anonymous entries keep the existing merge behaviour and leave stored fields untouched. An
+anonymous entry still carries no credential of its own; the flag only clears stale ones from the
+provider being replaced.
+
+A cached copy of a community template written by an older build may lack `anonymous`. When such
+a copy is applied, the app falls back to the shipped template with the same id for that flag, so
+an older cached `malbe-free` entry still clears stale auth. The flag is preserved when a starter
+entry is copied into `community-addons.json`.
 
 A `.jsonc` config containing comments or trailing commas is never rewritten; the app refuses
 and says so instead of destroying your comments.
@@ -80,17 +126,16 @@ only when the picker opens, and every entry is shown under **Community Templates
 - Delete `community-presets.json` and the Template entries disappear. That is the only effect.
 - Replace its contents with your own schema-valid entries to brand a build for a community.
 
-The shipped template contains one entry, `opencode`: a community pointer to the provider id
-`opencode` and its published gateway. It is a convenience, not a default. A profile that never
-presses **Use** has no provider and no endpoint. The entry's `description` says it is
-community-provided; the picker shows that text next to the row, along with the standing note
-*Community-provided. Use at your own risk.*
+The shipped file contains `malbe-free`, `opencode`, `graft-local`, and `demonroute` as described
+above. None is a default. A profile that never presses **Use** has no provider and no endpoint
+from them. Each entry's `description` says it is community-provided; the picker shows that text
+next to the row, along with the standing note *Community-provided. Use at your own risk.*
 
 ## Local file
 
-`presets.json` ships beside the binary, empty, for entries you want to keep without a registry.
-Entries from it are labelled `Local`, win on an id collision, and are read on every dialog open.
-Delete the file and the Local rows disappear.
+`presets.json` ships beside the binary with one local starter, `graft-local`: a local
+OpenAI-compatible GRAFT endpoint. Entries from it are labelled `Local`, win on an id collision,
+and are read on every dialog open. Delete the file and the Local rows disappear.
 
 ## Community registry
 
@@ -125,6 +170,7 @@ The document is either a bare array or an object with a `presets` array:
       "baseURL": "https://example.invalid/v1",
       "docsURL": "https://example.invalid/",
       "keyHint": "Optional line shown under the entry, e.g. which credential the endpoint expects",
+      "anonymous": true,
       "models": ["model-id-the-endpoint-serves"]
     }
   ]
@@ -132,10 +178,12 @@ The document is either a bare array or an object with a `presets` array:
 ```
 
 Required: `id`, `label`, `description`, `provider`, `baseURL`. Optional: `docsURL`, `keyHint`,
-`models`. A non-empty `models` list is for a provider id the engine's catalogue does not know:
-applying that entry writes a custom provider (see above) instead of only a base URL.
-Everything else is ignored, which is why [`community-presets.json`](./community-presets.json) can
-carry a `_readme` array for humans reading it on a gist.
+`anonymous`, `models`. `anonymous` is a boolean; when true the apply clears stale provider
+credentials and auth headers as described above. A non-empty `models` list is for a provider id
+the engine's catalogue does not know: applying that entry writes a custom provider (see above)
+instead of only a base URL. Everything else is ignored, which is why
+[`community-presets.json`](./community-presets.json) can carry a `_readme` array for humans
+reading it on a gist.
 
 ### Hosting one
 
@@ -146,8 +194,8 @@ a URL is choosing to trust that document, and the client says so in the dialog.
 ## Affiliation and responsibility
 
 Oliviacode is an independent open-source client. It is not affiliated with, endorsed by, or
-operated by OpenCode or any provider named in a local file or registry. An add-on is a URL,
-not a partnership and not a permission slip: whoever connects an account is responsible for
+operated by OpenCode, Kilo, or any provider named in a local file or registry. An add-on is a
+URL, not a partnership and not a permission slip: whoever connects an account is responsible for
 keeping that provider's terms, quotas, and acceptable-use rules. If a service forbids a client
 like this one, an entry being convenient does not make it allowed — that call belongs to the
 user, and the app does not make it for them.

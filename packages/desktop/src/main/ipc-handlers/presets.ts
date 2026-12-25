@@ -5,21 +5,36 @@ import path from "node:path"
 import { app } from "electron"
 import { PresetRpcs } from "../../shared/ipc-rpc"
 import { Preset } from "../../shared/ipc-rpc/presets"
-import { readJsonFile, stripBom, writeCustomProvider, writePreset } from "./presets-config"
+import { SidecarCredentials } from "../service/sidecar-credentials"
+import { SidecarRefresh } from "../service/sidecar-refresh"
+import {
+  migrateAnonymousPlaceholderAuth,
+  readJsonFile,
+  resolveAnonymous,
+  stripBom,
+  writeCustomProvider,
+  writePreset,
+} from "./presets-config"
+import {
+  purgeIntegrationCredentials,
+  purgePlaceholderCredentials,
+  type CredentialPurgeEndpoint,
+} from "./presets-credentials"
 
 /**
  * Provider addons.
  *
  * The app ships no provider endpoints of its own. `presets.json` next to the binary is a
- * local, user-editable template file and is empty by default. `community-presets.json` is a
+ * local, user-editable template with one Graft starter. `community-presets.json` is a
  * starter template that the add-ons dialog offers but never installs on its own. Community
  * entries arrive only when a user asks for a registry by URL; the response is validated,
  * size-capped, and cached in userData so the picker survives a restart.
  *
- * Nothing here touches credentials. Applying an addon writes the provider's base URL into the
+ * Nothing here stores credentials. Applying an addon writes the provider's base URL into the
  * engine config owned by this app — or, for an entry carrying a models list, a full custom
- * provider under an id the engine catalogue does not know. The engine's XDG config home is
- * redirected under userData before it starts, so this never reads or writes another
+ * provider under an id the engine catalogue does not know — and an anonymous entry also clears
+ * credentials an earlier attempt left in the engine's credential store. The engine's XDG config
+ * home is redirected under userData before it starts, so this never reads or writes another
  * installation's config.
  */
 
@@ -108,6 +123,31 @@ function list(): Stored[] {
   return [...local, ...readCache().filter((item) => !seen.has(item.id))]
 }
 
+/** Provider ids whose add-on is anonymous, including cached entries missing the flag. */
+export function anonymousProviderIDs(): string[] {
+  const starter = readStarter()
+  const ids = new Set<string>()
+
+  for (const item of list()) {
+    if (resolveAnonymous(item, starter) === true) ids.add(item.provider)
+  }
+  for (const item of starter) {
+    if (item.anonymous === true) ids.add(item.provider)
+  }
+
+  return [...ids]
+}
+
+/** Startup config cleanup for upgraded users: strip literal `public` auth placeholders. */
+export function migrateAnonymousProviderAuth() {
+  return migrateAnonymousPlaceholderAuth(anonymousProviderIDs())
+}
+
+/** Startup engine cleanup: delete literal `public` stored credentials for anonymous providers. */
+export function purgeStaleAnonymousCredentials(endpoint: CredentialPurgeEndpoint) {
+  return purgePlaceholderCredentials({ endpoint, integrationIDs: anonymousProviderIDs() })
+}
+
 async function fetchRegistry(url: string) {
   const parsed = new URL(url)
 
@@ -157,15 +197,29 @@ function describe(error: unknown) {
   return String(error)
 }
 
-function apply(id: string) {
+/** The local engine's origin and Basic credential, refreshed from its registration file first. */
+function sidecarEndpoint() {
+  SidecarRefresh.refresh()
+  const sidecar = SidecarCredentials.get()
+  if (!sidecar) return undefined
+  const authorization = SidecarCredentials.authorization(sidecar, sidecar.url)
+  if (!authorization) return undefined
+  return { url: sidecar.url, authorization }
+}
+
+async function apply(id: string) {
   const installed = list()
-  const addon = installed.find((item) => item.id === id) ?? readStarter().find((item) => item.id === id)
+  const starter = readStarter()
+  const addon = installed.find((item) => item.id === id) ?? starter.find((item) => item.id === id)
   const candidates = configCandidates()
   const target = candidates.find((file) => existsSync(file)) ?? candidates[0]!
 
   if (!addon) return { ok: false as const, path: target, error: `Unknown addon: ${id}` }
 
-  const written = writePreset(target, addon)
+  // Cached copies of a starter written by an older build do not carry fields added since,
+  // such as `anonymous`. The shipped starter with the same id is the fallback for those.
+  const anonymous = resolveAnonymous(addon, starter)
+  const written = writePreset(target, { ...addon, anonymous })
 
   if (!written.ok) return { ok: false as const, path: written.path, error: written.error }
 
@@ -177,6 +231,28 @@ function apply(id: string) {
     } catch {
       // The provider is already in the config; the cache only keeps the entry listed.
     }
+  }
+
+  // The config file is not the only place a previous attempt could leave auth: the engine's
+  // credential store overlays a saved key onto the provider settings, so a stale `public` key
+  // would still be sent as a bearer token. Anonymous means the credential store is cleared too.
+  if (anonymous) {
+    const endpoint = sidecarEndpoint()
+    if (!endpoint)
+      return {
+        ok: false as const,
+        path: written.path,
+        error:
+          "The provider was saved, but the local engine is not connected so its stored credentials could not be cleared.",
+      }
+
+    const purged = await purgeIntegrationCredentials({ endpoint, integrationID: addon.provider })
+    if (!purged.ok)
+      return {
+        ok: false as const,
+        path: written.path,
+        error: `The provider was saved, but stored credentials could not be cleared: ${purged.error}.`,
+      }
   }
 
   return { ok: true as const, path: written.path }
@@ -198,6 +274,7 @@ function strip(entry: Stored): PresetEntry {
     baseURL: entry.baseURL,
     ...(entry.docsURL ? { docsURL: entry.docsURL } : {}),
     ...(entry.keyHint ? { keyHint: entry.keyHint } : {}),
+    ...(entry.anonymous !== undefined ? { anonymous: entry.anonymous } : {}),
     ...(entry.models ? { models: entry.models } : {}),
   }
 }
@@ -216,7 +293,7 @@ export const presetHandlers = PresetRpcs.toLayer(
       PresetFetch: ({ url }) => Effect.promise(() => fetchRegistry(url)),
       PresetList: () => Effect.sync(() => list()),
       PresetStarter: () => Effect.sync(() => readStarter()),
-      PresetApply: ({ id }) => Effect.sync(() => apply(id)),
+      PresetApply: ({ id }) => Effect.promise(() => apply(id)),
       PresetSave: ({ id, name, baseURL, models }) => Effect.sync(() => save(id, name, baseURL, models)),
     }),
   ),

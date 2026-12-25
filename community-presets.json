@@ -24,14 +24,41 @@
     {
       "id": "malbe-free",
       "label": "Malbe Free (Kilo Gateway)",
-      "description": "Community template. Points a Malbe Free provider at Kilo Gateway. Paste a Kilo personal access token; the anonymous free tier is shared per IP and often exhausted. Use only for beta/non-sensitive prompts; free models may train on or log prompts.",
+      "description": "Community template. Points a Malbe Free provider at Kilo Gateway's shared free tier; no account or API key is required. Free models may log or train on prompts, so use it for beta/non-sensitive work. Optional: connect a Kilo account or paste a kilo_pat_... key under Settings > Providers for an account-scoped limit.",
       "provider": "malbe-free",
       "baseURL": "https://ai-gateway.kilo.ai/api/v1",
       "docsURL": "https://ai-gateway.kilo.ai",
-      "keyHint": "Paste your Kilo API key (kilo_pat_...). Anonymous free tier is rate-limited per IP.",
+      "keyHint": "No key needed. Optional sign-in: Kilo OAuth or a kilo_pat_... API key for higher limits.",
+      "anonymous": true,
       "models": [
+        "kilo-auto/free",
         "upstage/solar-mini-4-5-free",
-        "kilo-auto/free"
+        "prime-intellect/intellect-4:free",
+        "~recursive/flint-latest:free",
+        "recursive/flint-v1.1:free",
+        "scaledown/toolcall:free",
+        "liquid/lfm-3-1.7b:free",
+        "particle-ai/particle-1:free",
+        "nvidia/nemotron-3.5-super-vl:free",
+        "nvidia/nemotron-3.5-lightning:free",
+        "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+        "openrouter/free",
+        "reflection/beam-contributor",
+        "stealth/glyph-cluster"
+      ]
+    },
+    {
+      "id": "graft-local",
+      "label": "Local Graft Gateway (self-hosted)",
+      "description": "Use a local GRAFT gateway as an OpenAI-compatible provider. The gateway routes to BeaverNet, AIs@home, or your own Qwen4 worker and fails over. Start GRAFT on 127.0.0.1:8787 and paste its gateway token.",
+      "provider": "graft-local",
+      "baseURL": "http://127.0.0.1:8787/v1",
+      "docsURL": "http://127.0.0.1:8787/",
+      "keyHint": "Paste GRAFT_GATEWAY_TOKEN from graft.env",
+      "models": [
+        "blue/DeepSeek-V4.1-Flash",
+        "caetydid/gemma-4-31b-g32"
       ]
     },
     {

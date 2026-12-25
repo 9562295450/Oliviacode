@@ -1,14 +1,28 @@
 {
   "_readme": [
-    "LOCAL PROVIDER TEMPLATE. EMPTY BY DEFAULT.",
-    "Oliviacode ships no provider endpoints. This file exists only so a user can keep local",
-    "addon entries without editing anything else. Add entries here yourself, or load a",
-    "community registry by URL from the provider picker.",
-    "Nothing in this file is required for the app to work. Delete it and the addon block",
-    "disappears. Each entry fills one field only: provider.<id>.options.baseURL in this app's",
-    "isolated engine config under its user data directory. Never put a credential in this file.",
+    "LOCAL PROVIDER TEMPLATE WITH ONE STARTER. EDIT OR DELETE THIS ENTRY.",
+    "Oliviacode ships no provider endpoints of its own. This file lets a user keep local",
+    "addon entries without editing anything else. Add entries here yourself, or load",
+    "a community registry by URL from the provider picker.",
+    "Nothing in this file is required for the app to work. Delete it and the addon",
+    "block disappears. Entries may include a models list for a custom provider.",
+    "Never put a credential in this file.",
     "See PRESETS.md."
   ],
   "version": 1,
-  "presets": []
+  "presets": [
+    {
+      "id": "graft-local",
+      "label": "Local Graft Gateway",
+      "description": "Use a local GRAFT gateway as an OpenAI-compatible provider. It routes to keyless BeaverNet lanes and can use your own Qwen4 worker. Start GRAFT on 127.0.0.1:8787 and paste its gateway token.",
+      "provider": "graft-local",
+      "baseURL": "http://127.0.0.1:8787/v1",
+      "docsURL": "http://127.0.0.1:8787/",
+      "keyHint": "Paste GRAFT_GATEWAY_TOKEN from graft.env",
+      "models": [
+        "blue/DeepSeek-V4.1-Flash",
+        "caetydid/gemma-4-31b-g32"
+      ]
+    }
+  ]
 }
